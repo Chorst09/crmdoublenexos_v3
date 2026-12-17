@@ -1,0 +1,97 @@
+/* Estilos específicos para o DataTabModule */
+
+.darkCard {
+  background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
+  border: 1px solid #475569;
+}
+
+.cyanTitle {
+  color: #06b6d4;
+  text-shadow: 0 0 10px rgba(6, 182, 212, 0.3);
+}
+
+.resultCard {
+  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  border: 1px solid #334155;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+}
+
+.resultNumber {
+  font-size: 2rem;
+  font-weight: bold;
+  color: #ffffff;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.resultLabel {
+  color: #cbd5e1;
+  font-size: 0.875rem;
+}
+
+.applyButton {
+  background: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%);
+  border: none;
+  color: white;
+  padding: 12px 32px;
+  border-radius: 8px;
+  font-weight: 600;
+  transition: all 0.3s ease;
+  box-shadow: 0 4px 6px -1px rgba(6, 182, 212, 0.3);
+}
+
+.applyButton:hover {
+  background: linear-gradient(135deg, #0891b2 0%, #0e7490 100%);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 12px -1px rgba(6, 182, 212, 0.4);
+}
+
+.lockIcon {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #64748b;
+  font-size: 12px;
+}
+
+.referenceText {
+  color: #64748b;
+  font-size: 0.75rem;
+  margin-top: 4px;
+}
+
+.sectionTitle {
+  color: #06b6d4;
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin-bottom: 16px;
+  text-shadow: 0 0 8px rgba(6, 182, 212, 0.2);
+}
+
+.inputWithIcon {
+  position: relative;
+}
+
+.inputWithIcon input {
+  padding-right: 40px;
+}
+
+.gridResults {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 16px;
+  align-items: center;
+  padding-top: 16px;
+  border-top: 1px solid #334155;
+}
+
+@media (max-width: 768px) {
+  .gridResults {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+  
+  .resultNumber {
+    font-size: 1.5rem;
+  }
+}
