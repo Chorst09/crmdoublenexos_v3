@@ -10,6 +10,7 @@
  *   GET  /api/b2g-licitacoes/alertas        — listar alertas do usuário/tenant
  *   POST /api/b2g-licitacoes/alertas        — criar alerta
  *   DELETE /api/b2g-licitacoes/alertas/:id  — remover alerta
+ *   GET  /api/b2g-licitacoes/alertas/entregas — últimas entregas no painel
  *   GET  /api/b2g-licitacoes/gerenciadas    — listar licitações gerenciadas
  *   POST /api/b2g-licitacoes/gerenciadas    — adicionar licitação gerenciada
  *   PUT  /api/b2g-licitacoes/gerenciadas/:id — atualizar fase/notas
@@ -899,21 +900,42 @@ const ensureTables = async () => {
 };
 
 // GET /alertas
-router.get('/alertas', async (req, res) => {
+router.get('/alertas', ensureAuthenticated, async (req, res) => {
   try {
     const userId   = getUserId(req);
     const tenantId = getTenant(req);
 
-    const alertas = await prisma.$queryRawUnsafe(
-      `SELECT * FROM alertas_licitacao
-       WHERE ativo = true
-         AND (
-           "userId" = $2
-           OR ("tenantCompanyId" IS NOT NULL AND "tenantCompanyId" = $1)
-         )
-       ORDER BY created_at DESC`,
-      tenantId, userId
-    );
+    let alertas;
+    try {
+      // Com contagem/última entrega no painel, quando a tabela já existe.
+      alertas = await prisma.$queryRawUnsafe(
+        `SELECT a.*,
+                COUNT(e.id)::int AS entregas,
+                MAX(e.created_at) AS ultima_entrega
+           FROM alertas_licitacao a
+           LEFT JOIN alertas_licitacao_entregas e
+             ON e.alerta_id = a.id::text AND e.canal = 'IN_APP'
+          WHERE a.ativo = true
+            AND (
+              a."userId" = $2
+              OR (a."tenantCompanyId" IS NOT NULL AND a."tenantCompanyId" = $1)
+            )
+          GROUP BY a.id
+          ORDER BY a.created_at DESC`,
+        tenantId, userId
+      );
+    } catch {
+      alertas = await prisma.$queryRawUnsafe(
+        `SELECT * FROM alertas_licitacao
+         WHERE ativo = true
+           AND (
+             "userId" = $2
+             OR ("tenantCompanyId" IS NOT NULL AND "tenantCompanyId" = $1)
+           )
+         ORDER BY created_at DESC`,
+        tenantId, userId
+      );
+    }
     res.json(alertas);
   } catch (err) {
     console.error('[alertas] GET:', err.message);
@@ -921,8 +943,33 @@ router.get('/alertas', async (req, res) => {
   }
 });
 
+// GET /alertas/entregas — últimas notificações de alerta no painel
+router.get('/alertas/entregas', ensureAuthenticated, async (req, res) => {
+  try {
+    const userId   = getUserId(req);
+    const tenantId = getTenant(req);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+
+    const entregas = await prisma.$queryRawUnsafe(
+      `SELECT e.id, e.alerta_id, a.termo, e.edital_key, e.canal, e.titulo,
+              e.orgao, e.valor, e.prazo, e.link, e.created_at
+         FROM alertas_licitacao_entregas e
+         LEFT JOIN alertas_licitacao a ON a.id::text = e.alerta_id
+        WHERE e.recipient_id = $2
+           OR (e."tenantCompanyId" IS NOT NULL AND e."tenantCompanyId" = $1)
+        ORDER BY e.created_at DESC
+        LIMIT ${limit}`,
+      tenantId, userId
+    );
+    res.json(entregas);
+  } catch (err) {
+    console.error('[alertas] GET entregas:', err.message);
+    res.status(500).json({ error: 'Erro ao listar entregas de alertas', detail: err.message });
+  }
+});
+
 // POST /alertas
-router.post('/alertas', async (req, res) => {
+router.post('/alertas', ensureAuthenticated, async (req, res) => {
   try {
     const userId   = getUserId(req);
     const tenantId = getTenant(req);
@@ -947,7 +994,7 @@ router.post('/alertas', async (req, res) => {
 });
 
 // DELETE /alertas/:id
-router.delete('/alertas/:id', async (req, res) => {
+router.delete('/alertas/:id', ensureAuthenticated, async (req, res) => {
   try {
     const userId   = getUserId(req);
     const tenantId = getTenant(req);

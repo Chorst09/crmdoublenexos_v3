@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Bell, Plus, Trash2, ShieldAlert } from 'lucide-react';
-import { Alerta } from './types';
+import { Alerta, AlertaEntrega } from './types';
 
 // Helper para headers com autenticação
 const getAuthHeaders = () => {
@@ -13,6 +13,7 @@ const getAuthHeaders = () => {
 
 export function AlertsPage() {
   const [alertas, setAlertas] = useState<Alerta[]>([]);
+  const [entregas, setEntregas] = useState<AlertaEntrega[]>([]);
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -23,7 +24,23 @@ export function AlertsPage() {
 
   useEffect(() => {
     fetchAlertas();
+    fetchEntregas();
   }, []);
+
+  const fetchEntregas = async () => {
+    try {
+      const res = await fetch('/api/b2g-licitacoes/alertas/entregas?limit=10', {
+        headers: getAuthHeaders()
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setEntregas(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.error(e);
+      setEntregas([]);
+    }
+  };
 
   const fetchAlertas = async () => {
     try {
@@ -99,7 +116,7 @@ export function AlertsPage() {
           <div>
             <h1 className="text-2xl font-bold text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)] tracking-tight">Meus Alertas</h1>
             <p className="text-sm text-[rgb(var(--crm-muted-rgb)_/_1)] mt-1">
-              Cadastre Percolate Queries para ser notificado em tempo real quando novos editais baterem com seu filtro.
+              Cadastre alertas por termo, UF e valor mínimo. A cada busca de editais, os alertas são verificados e novos editais que baterem com o filtro geram notificação no painel, sem repetir o mesmo edital.
             </p>
           </div>
         </div>
@@ -188,6 +205,11 @@ export function AlertsPage() {
                       <span className="flex items-center before:content-[''] before:w-1.5 before:h-1.5 before:bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:before:bg-[rgb(var(--crm-surface-rgb)_/_1)] before:rounded-full before:mr-2">
                         {alerta.uf ? `Apenas ${alerta.uf}` : 'Brasil todo'}
                       </span>
+                      {typeof alerta.entregas === 'number' && (
+                        <span className="flex items-center before:content-[''] before:w-1.5 before:h-1.5 before:bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:before:bg-[rgb(var(--crm-surface-rgb)_/_1)] before:rounded-full before:mr-2">
+                          {alerta.entregas} {alerta.entregas === 1 ? 'notificação no painel' : 'notificações no painel'}
+                        </span>
+                      )}
                       {alerta.min_valor > 0 && (
                         <span className="flex items-center before:content-[''] before:w-1.5 before:h-1.5 before:bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:before:bg-[rgb(var(--crm-surface-rgb)_/_1)] before:rounded-full before:mr-2">
                           Acima de {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(alerta.min_valor)}
@@ -207,6 +229,29 @@ export function AlertsPage() {
             </div>
           )}
         </div>
+
+        {entregas.length > 0 && (
+          <div className="mt-10">
+            <h3 className="text-lg font-bold text-[rgb(var(--crm-ink-rgb)_/_1)] mb-4">Últimas notificações no painel</h3>
+            <div className="grid gap-3">
+              {entregas.map((entrega) => (
+                <div key={entrega.id} className="bg-[rgb(var(--crm-surface-2-rgb)_/_1)] p-4 rounded-xl border border-[var(--crm-border)] shadow-sm">
+                  <p className="font-medium text-[rgb(var(--crm-ink-rgb)_/_1)]">
+                    {entrega.link ? (
+                      <a href={entrega.link} target="_blank" rel="noreferrer" className="hover:underline">{entrega.titulo || entrega.edital_key}</a>
+                    ) : (entrega.titulo || entrega.edital_key)}
+                  </p>
+                  <p className="text-sm text-[rgb(var(--crm-muted-rgb)_/_1)] mt-1">
+                    {[entrega.termo ? `Alerta "${entrega.termo}"` : null, entrega.orgao,
+                      entrega.valor ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(entrega.valor)) : null,
+                      new Date(entrega.created_at).toLocaleString('pt-BR')]
+                      .filter(Boolean).join(' · ')}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

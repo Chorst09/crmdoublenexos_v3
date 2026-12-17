@@ -1515,6 +1515,29 @@ model AlertaLicitacao {
   @@map("alertas_licitacao")
 }
 
+// Entrega de alerta B2G (painel). A chave única impede avisar duas vezes
+// o mesmo edital para o mesmo destinatário pelo mesmo alerta/canal.
+model AlertaLicitacaoEntrega {
+  id              String   @id @default(uuid())
+  alertaId        String   @map("alerta_id")
+  editalKey       String   @map("edital_key")
+  canal           String   @default("IN_APP")
+  recipientId     String   @map("recipient_id")
+  userId          String?  @map("userId")
+  tenantCompanyId String?  @map("tenantCompanyId")
+  titulo          String?
+  orgao           String?
+  valor           Decimal? @db.Decimal(15, 4)
+  prazo           String?
+  link            String?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@unique([alertaId, editalKey, canal, recipientId], map: "alertas_entregas_dedupe_unique")
+  @@index([recipientId])
+  @@index([tenantCompanyId])
+  @@map("alertas_licitacao_entregas")
+}
+
 // === B2G: EDITAIS ANALISADOS ===
 model EditalAnalisado {
   id                  String   @id @default(uuid())

@@ -87,6 +87,22 @@ export interface Alerta {
   uf?: string;
   min_valor?: number;
   dataCriacao?: string;
+  entregas?: number;
+  ultima_entrega?: string;
+}
+
+export interface AlertaEntrega {
+  id: string;
+  alerta_id: string;
+  termo?: string;
+  edital_key: string;
+  canal: string;
+  titulo?: string;
+  orgao?: string;
+  valor?: number;
+  prazo?: string;
+  link?: string;
+  created_at: string;
 }
 
 export interface MatrizItemAnalise {

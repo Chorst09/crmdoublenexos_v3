@@ -56,6 +56,29 @@ async function ensureB2GTablesExist() {
     `);
 
     await realPrisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "alertas_licitacao_entregas" (
+        "id" UUID PRIMARY KEY,
+        "alerta_id" VARCHAR(255) NOT NULL,
+        "edital_key" VARCHAR(500) NOT NULL,
+        "canal" VARCHAR(50) NOT NULL DEFAULT 'IN_APP',
+        "recipient_id" VARCHAR(255) NOT NULL,
+        "userId" VARCHAR(255),
+        "tenantCompanyId" VARCHAR(255),
+        "titulo" VARCHAR(500),
+        "orgao" VARCHAR(500),
+        "valor" DECIMAL,
+        "prazo" VARCHAR(100),
+        "link" VARCHAR(1000),
+        "created_at" TIMESTAMP DEFAULT NOW()
+      );
+    `);
+
+    await realPrisma.$executeRawUnsafe(`
+      CREATE UNIQUE INDEX IF NOT EXISTS "alertas_entregas_dedupe_unique"
+        ON "alertas_licitacao_entregas" ("alerta_id", "edital_key", "canal", "recipient_id");
+    `);
+
+    await realPrisma.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "editais_analisados" (
         "id" VARCHAR(255) PRIMARY KEY,
         "userId" VARCHAR(255),
@@ -614,6 +637,7 @@ function createModelHandler(modelName) {
 const handleMockRawQuery = (query, params = []) => {
   if (!inMemoryStore.gerenciadas_licitacao) inMemoryStore.gerenciadas_licitacao = [];
   if (!inMemoryStore.alertas_licitacao) inMemoryStore.alertas_licitacao = [];
+  if (!inMemoryStore.alertas_licitacao_entregas) inMemoryStore.alertas_licitacao_entregas = [];
   if (!inMemoryStore.editais_analisados) inMemoryStore.editais_analisados = [];
 
   const rawQ = String(query);
@@ -691,6 +715,24 @@ const handleMockRawQuery = (query, params = []) => {
     return [newItem];
   }
 
+
+  // INSERT INTO alertas_licitacao_entregas (dedupe por chave única)
+  if (q.includes('INSERT INTO ALERTAS_LICITACAO_ENTREGAS')) {
+    const list = inMemoryStore.alertas_licitacao_entregas;
+    const exists = list.some(item => item.alerta_id === params[1] && item.edital_key === params[2]
+      && item.canal === params[3] && item.recipient_id === params[4]);
+    if (exists) return [];
+    const newItem = {
+      id: params[0], alerta_id: params[1], edital_key: params[2], canal: params[3],
+      recipient_id: params[4], userId: params[5] || null, tenantCompanyId: params[6] || null,
+      titulo: params[7] || null, orgao: params[8] || null, valor: params[9] ?? null,
+      prazo: params[10] || null, link: params[11] || null,
+      created_at: new Date().toISOString()
+    };
+    list.push(newItem);
+    return [newItem];
+  }
+
   // INSERT INTO alertas_licitacao
   if (q.includes('INSERT INTO ALERTAS_LICITACAO') || q.includes('INSERT INTO "ALERTAS_LICITACAO"')) {
     // Correct index mapping:
@@ -739,6 +781,17 @@ const handleMockRawQuery = (query, params = []) => {
     }).sort((a,b) => new Date(b.added_at) - new Date(a.added_at));
   }
 
+
+  // SELECT FROM alertas_licitacao_entregas
+  if (q.includes('SELECT') && q.includes('FROM ALERTAS_LICITACAO_ENTREGAS')) {
+    const list = inMemoryStore.alertas_licitacao_entregas;
+    const tenantId = params[0];
+    const userId = params[1];
+    return list.filter(item => item.recipient_id === userId
+      || (tenantId && item.tenantCompanyId === tenantId))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }
+
   // SELECT FROM alertas_licitacao
   if (q.includes('SELECT') && (q.includes('FROM ALERTAS_LICITACAO') || q.includes('FROM "ALERTAS_LICITACAO"'))) {
     const list = inMemoryStore.alertas_licitacao;
@@ -749,10 +802,8 @@ const handleMockRawQuery = (query, params = []) => {
       return list;
     }
 
-    return list.filter(item => {
-      if (tenantId) return item.tenantCompanyId === tenantId;
-      return item.userId === userId;
-    });
+    return list.filter(item => item.ativo !== false
+      && (item.userId === userId || (tenantId && item.tenantCompanyId === tenantId)));
   }
 
   // UPDATE gerenciadas_licitacao
@@ -803,6 +854,15 @@ const handleMockRawQuery = (query, params = []) => {
   if (q.includes('DELETE FROM GERENCIADAS_LICITACAO') || q.includes('DELETE FROM "GERENCIADAS_LICITACAO"')) {
     const idParam = params[0];
     inMemoryStore.gerenciadas_licitacao = (inMemoryStore.gerenciadas_licitacao || []).filter(item => item.id !== idParam);
+    return { count: 1 };
+  }
+
+
+  // DELETE FROM alertas_licitacao_entregas
+  if (q.includes('DELETE FROM ALERTAS_LICITACAO_ENTREGAS')) {
+    inMemoryStore.alertas_licitacao_entregas = (inMemoryStore.alertas_licitacao_entregas || [])
+      .filter(item => !(item.alerta_id === params[0] && item.edital_key === params[1]
+        && item.canal === params[2] && item.recipient_id === params[3]));
     return { count: 1 };
   }
 
