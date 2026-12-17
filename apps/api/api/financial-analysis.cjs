@@ -50,6 +50,66 @@ function formatSimulatorType(type) {
   return map[type] || type || 'Outros';
 }
 
+// O schema de apps/api nomeia os campos do Simulador em snake_case
+// (created_at, account_manager, ...) e o de backend em camelCase
+// (createdAt, accountManager, ...). Consultar com o nome errado faz o
+// Prisma rejeitar a query e derrubava a Análise Financeira inteira (500),
+// mesmo com oportunidades e comissões íntegras. Tentamos as duas
+// nomenclaturas e, se a tabela não existir no banco atual, degradamos
+// só a seção de estimativas do Simulador em vez de falhar o dashboard.
+function normalizeSimulatorProposal(row = {}) {
+  return {
+    ...row,
+    baseId: row.baseId ?? row.base_id,
+    forecastTemperature: row.forecastTemperature ?? row.forecast_temperature,
+    accountManager: row.accountManager ?? row.account_manager,
+    createdBy: row.createdBy ?? row.created_by,
+    distributorId: row.distributorId ?? row.distributor_id,
+    createdAt: row.createdAt ?? row.created_at,
+    updatedAt: row.updatedAt ?? row.updated_at
+  };
+}
+
+async function findSimulatorProposals({ dateFilter, vendedor, canSeeChorst }) {
+  const variants = [
+    { createdAt: 'createdAt', accountManager: 'accountManager', createdBy: 'createdBy' },
+    { createdAt: 'created_at', accountManager: 'account_manager', createdBy: 'created_by' }
+  ];
+  let lastError = null;
+  for (const fields of variants) {
+    const where = {};
+    if (dateFilter) {
+      where[fields.createdAt] = dateFilter;
+    }
+    if (vendedor) {
+      where.OR = [
+        { [fields.accountManager]: { contains: vendedor, mode: 'insensitive' } },
+        { [fields.createdBy]: { contains: vendedor, mode: 'insensitive' } }
+      ];
+    }
+    if (!canSeeChorst) {
+      where.NOT = [
+        { [fields.createdBy]: CHORST_EMAIL },
+        { [fields.accountManager]: CHORST_EMAIL }
+      ];
+    }
+    try {
+      const rows = await prisma.simulatorProposal.findMany({
+        where,
+        orderBy: { [fields.createdAt]: 'desc' }
+      });
+      return { rows: rows.map(normalizeSimulatorProposal), warning: null };
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  console.warn('⚠️ [Análise Financeira] Simulador indisponível; seguindo sem estimativas:', lastError && lastError.message);
+  return {
+    rows: [],
+    warning: 'Propostas do Simulador indisponíveis no banco atual; análise financeira exibida sem as estimativas do simulador.'
+  };
+}
+
 const handleDashboard = async (req, res) => {
   try {
     const { periodo = 'todos', dataInicio, dataFim, vendedor, segmento = 'todos' } = req.query || {};
@@ -84,24 +144,7 @@ const handleDashboard = async (req, res) => {
       };
     }
 
-    const simWhere = {};
-    if (dateFilter) {
-      simWhere.createdAt = dateFilter;
-    }
-    if (vendedor) {
-      simWhere.OR = [
-        { accountManager: { contains: vendedor, mode: 'insensitive' } },
-        { createdBy: { contains: vendedor, mode: 'insensitive' } }
-      ];
-    }
-    if (!canSeeChorst) {
-      simWhere.NOT = [
-        { createdBy: CHORST_EMAIL },
-        { accountManager: CHORST_EMAIL }
-      ];
-    }
-
-    const [rawOpportunities, allCommissions, allSimProposals] = await Promise.all([
+    const [rawOpportunities, allCommissions, simulatorResult] = await Promise.all([
       prisma.opportunity.findMany({
         where: oppWhere,
         include: {
@@ -118,11 +161,10 @@ const handleDashboard = async (req, res) => {
         },
         orderBy: { createdAt: 'desc' }
       }),
-      prisma.simulatorProposal.findMany({
-        where: simWhere,
-        orderBy: { createdAt: 'desc' }
-      })
+      findSimulatorProposals({ dateFilter, vendedor, canSeeChorst })
     ]);
+    const allSimProposals = simulatorResult.rows;
+    const simulatorWarning = simulatorResult.warning;
 
     const allOpportunities = rawOpportunities.map(item => ({ ...item, stage: financialStage(item), clientType: financialSegment(item), _revenue: splitFinancialRevenue(item) }));
 
@@ -376,7 +418,8 @@ const handleDashboard = async (req, res) => {
 
       simulador: {
         isEstimativa: true,
-        aviso: 'As propostas do Simulador representam cotações e projeções de pipeline comercial, não compondo a receita financeira realizada definitiva.',
+        disponivel: !simulatorWarning,
+        aviso: simulatorWarning || 'As propostas do Simulador representam cotações e projeções de pipeline comercial, não compondo a receita financeira realizada definitiva.',
         total_propostas: allSimProposals.length,
         valor_total_estimado: valorTotalEstimadoSimulador,
         valor_ponderado_estimado: valorPonderadoEstimadoSimulador,
@@ -406,7 +449,8 @@ const handleDashboard = async (req, res) => {
         segmento,
         total_oportunidades: allOpportunities.length,
         total_comissoes: allCommissions.length,
-        total_simulador: allSimProposals.length
+        total_simulador: allSimProposals.length,
+        simulador_disponivel: !simulatorWarning
       }
     });
   } catch (error) {

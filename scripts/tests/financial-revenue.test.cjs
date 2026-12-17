@@ -100,3 +100,71 @@ for (const filename of ['backend/api/financial-analysis.js', 'apps/api/api/finan
     assert.equal(response.simulador.valor_total_estimado, 0);
   });
 }
+
+function loadFinancialHandler(filename, simulatorProposal) {
+  let handler;
+  const model = { findMany: async () => [] };
+  const prisma = {
+    opportunity: { findMany: async () => fixtures },
+    commission: model,
+    simulatorProposal
+  };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    require(name) {
+      if (name === 'express') return { Router: () => ({ get(_path, callback) { handler = callback; } }) };
+      if (name.includes('/prisma')) return { prisma };
+      if (name.includes('chorst-privacy')) return { canAccessChorstData: () => false, CHORST_EMAIL: 'private@example.test' };
+      return require(path.resolve(path.dirname(filename), name));
+    }, module: { exports: {} }, console
+  });
+  return handler;
+}
+
+for (const filename of ['backend/api/financial-analysis.js', 'apps/api/api/financial-analysis.cjs']) {
+  test(`${filename} falls back to snake_case simulator fields (apps/api schema)`, async () => {
+    const queries = [];
+    const handler = loadFinancialHandler(filename, {
+      findMany: async input => {
+        queries.push(input);
+        if (input.orderBy && input.orderBy.createdAt) {
+          throw new Error('Unknown argument `createdAt`. Did you mean `created_at`?');
+        }
+        return [{
+          id: 'sim-1', base_id: 'base-1', title: 'Link dedicado', client: 'Cliente',
+          type: 'FIBER', value: 1000, status: 'Em Aberto', forecast_temperature: 50,
+          account_manager: 'Maria', created_by: 'maria@example.test',
+          created_at: new Date('2026-12-01T00:00:00Z')
+        }];
+      }
+    });
+    let response;
+    await handler({ query: { periodo: 'todos' }, user: {} }, {
+      json(body) { response = body; },
+      status(code) { throw new Error(`Unexpected HTTP ${code}`); }
+    });
+    assert.equal(queries.length, 2);
+    assert.ok(queries[1].orderBy.created_at);
+    assert.equal(response.simulador.disponivel, true);
+    assert.equal(response.simulador.total_propostas, 1);
+    assert.equal(response.simulador.valor_total_estimado, 1000);
+    assert.equal(response.simulador.propostas[0].baseId, 'base-1');
+    assert.equal(response.simulador.propostas[0].accountManager, 'Maria');
+    assert.equal(response.geral.receita_realizada, 6200);
+  });
+
+  test(`${filename} degrades simulator section instead of HTTP 500 when table is missing`, async () => {
+    const handler = loadFinancialHandler(filename, {
+      findMany: async () => { throw new Error('The table `simulator_proposal` does not exist in the current database.'); }
+    });
+    let response;
+    await handler({ query: { periodo: 'todos' }, user: {} }, {
+      json(body) { response = body; },
+      status(code) { throw new Error(`Unexpected HTTP ${code}`); }
+    });
+    assert.equal(response.simulador.disponivel, false);
+    assert.equal(response.simulador.total_propostas, 0);
+    assert.match(response.simulador.aviso, /indisponíveis/);
+    assert.equal(response._meta.simulador_disponivel, false);
+    assert.equal(response.geral.receita_realizada, 6200);
+  });
+}
