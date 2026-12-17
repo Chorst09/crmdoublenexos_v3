@@ -121,6 +121,11 @@ async function findSimulatorProposals({ dateFilter, vendedor, canSeeChorst }) {
 }
 
 router.get('/dashboard', async (req, res) => {
+  console.log('🔵 [Análise Financeira] Requisição recebida:', {
+    periodo: req.query?.periodo,
+    user: req.user?.email,
+    timestamp: new Date().toISOString()
+  });
   try {
     const { periodo = 'todos', dataInicio, dataFim, vendedor, segmento = 'todos' } = req.query || {};
     const dateFilter = getDateFilter(periodo, dataInicio, dataFim);
@@ -491,7 +496,9 @@ router.get('/dashboard', async (req, res) => {
     });
   } catch (error) {
     console.error('❌ [Análise Financeira] Erro ao consolidar métricas:', error);
-    res.status(500).json({ error: error.message || 'Erro ao carregar análise financeira' });
+    console.error('Stack completo:', error.stack);
+    console.error('Detalhes:', JSON.stringify(error, null, 2));
+    res.status(500).json({ error: error.message || 'Erro ao carregar análise financeira', details: error.stack });
   }
 });
 
