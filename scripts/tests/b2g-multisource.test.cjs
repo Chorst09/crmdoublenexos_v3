@@ -28,7 +28,9 @@ test('all ten enabled sources execute; duplicate notices retain every provenance
   ctx.inject(Object.fromEntries(ids.map(id=>[id,async()=>{calls.push(id);return {resultados:[{id:'notice-'+id,numeroControlePNCP:'13864377000130-1-001576/2026',fonte:id,titulo:'Mesmo edital de computadores',link:'https://'+id+'.gov.br/edital',documentos:[{url:'https://'+id+'.gov.br/document.pdf'}]}],errors:[]};}])));
   const {body}=await invoke(routes.get('/search'),{fontes:ids.join(',')});
   assert.deepEqual(calls.sort(),[...ids].sort());
-  assert.equal(body.statusFontes.length,10);
+  assert.equal(body.statusFontes.filter(f=>f.implementada).length,10);
+  assert.equal(body.statusFontes.length,16);
+  assert.deepEqual(body.fontesConsultadas.sort(),[...ids].sort());
   assert.equal(body.data.length,1);
   assert.equal(body.data[0].origens.length,10);
   assert.equal(body.data[0].documentos.length,10);
@@ -66,10 +68,50 @@ test('private addresses and redirects to private addresses are rejected',async()
   assert.equal(result.documentos.length,0);assert.equal(fetches,1);assert.ok(result.diagnosticos[0].mensagem.includes('não público'));
 });
 
-test('canonical catalog contains every executable source', async () => {
+test('canonical catalog contains every executable source and unavailable registered sources', async () => {
   const { routes } = searchHarness();
   const { body } = await invoke(routes.get('/fontes'), {});
-  assert.deepEqual(body.fontes.map(s => s.id).sort(), [...ids].sort());
+  assert.deepEqual(body.fontes.filter(s=>s.implementada).map(s => s.id).sort(), [...ids].sort());
+  const indisponiveis = body.fontes.filter(s=>!s.implementada);
+  assert.deepEqual(indisponiveis.map(s=>s.id).sort(), ['bll-compras','conlicitacao','licitacoes-e','portal-compras-publicas','querido-diario','tce-pr']);
+  assert.ok(indisponiveis.every(s=>s.status==='indisponivel' && s.motivoIndisponibilidade));
+});
+test('search without fontes parameter uses every implemented source',async()=>{
+  const {ctx,routes}=searchHarness();const calls=[];
+  ctx.inject(Object.fromEntries(ids.map(id=>[id,async()=>{calls.push(id);return {resultados:[],errors:[]};}])));
+  const {body}=await invoke(routes.get('/search'),{});
+  assert.deepEqual(calls.sort(),[...ids].sort());
+  assert.deepEqual(body.fontesSelecionadas.sort(),[...ids].sort());
+  assert.equal(body.statusFontes.length,16);
+  assert.ok(body.statusFontes.filter(f=>!f.implementada).every(f=>f.status==='indisponivel' && f.motivoIndisponibilidade));
+});
+test('explicit subset filters display but alert verification covers every implemented source',async()=>{
+  const {ctx,routes}=searchHarness();const calls=[];
+  ctx.inject(Object.fromEntries(ids.map(id=>[id,async()=>{calls.push(id);return {resultados:[{id:'notice-'+id,titulo:'Computadores '+id,fonte:id}],errors:[]};}])));
+  let body;
+  await routes.get('/search')({query:{fontes:'pncp'},user:{id:'user-1'}},{json:data=>{body=JSON.parse(JSON.stringify(data));}});
+  assert.deepEqual(calls.sort(),[...ids].sort());
+  assert.deepEqual(body.fontesSelecionadas,['pncp']);
+  assert.deepEqual(body.fontesConsultadas.sort(),[...ids].sort());
+  assert.equal(body.data.length,1);
+  assert.equal(body.statusFontes.find(f=>f.id==='dou').apenasAlertas,true);
+  assert.equal(body.statusFontes.find(f=>f.id==='dou').returnedResults,0);
+});
+test('registered unavailable source requested explicitly is reported, not silently dropped',async()=>{
+  const {ctx,routes}=searchHarness();const calls=[];
+  ctx.inject(Object.fromEntries(ids.map(id=>[id,async()=>{calls.push(id);return {resultados:[],errors:[]};}])));
+  const {body}=await invoke(routes.get('/search'),{fontes:'pncp,bll,querido-diario'});
+  assert.deepEqual(calls,['pncp']);
+  assert.ok(body.fontesIndisponiveis.includes('bll-compras'));
+  assert.equal(body.statusFontes.find(f=>f.id==='bll-compras').status,'indisponivel');
+  assert.ok(body.statusFontes.find(f=>f.id==='querido-diario').motivoIndisponibilidade);
+});
+test('UI defaults migrate to all implemented sources and legacy page has none off by default',()=>{
+  const monitor=fs.readFileSync(path.resolve(__dirname,'../../apps/web/src/pages/licitacoes_components/PipelineMonitor.tsx'),'utf8');
+  const portal=fs.readFileSync(path.resolve(__dirname,'../../apps/web/src/pages/PortalBusca.jsx'),'utf8');
+  assert.ok(monitor.includes('pipeline_active_sources_v3'));
+  assert.ok(monitor.includes('IMPLEMENTED_SOURCE_IDS'));
+  assert.ok(!portal.includes('defaultActive: false'));
 });
 test('real ARP adapter retains purchase identifiers and document origin links', async () => {
   let requested;
@@ -154,8 +196,9 @@ test('real specialized adapters use Compras.gov modality codes, preserving sourc
     return new Response(JSON.stringify({ resultado: [{ numeroControlePNCP: '12345678000199-1-000001/2026', objetoCompra: 'Computadores', dataEncerramentoPropostaPncp: '2099-01-01', idCompra: '53210105010982026', modalidadeNome: code === '5' ? 'Pregão' : 'Dispensa' }] }));
   });
   const { body } = await invoke(routes.get('/search'), { fontes: 'contratacoes-14133,comprasgov-disputas' });
-  assert.equal(body.statusFontes.length, 2);
-  assert.ok(body.statusFontes.every(s => s.totalResults > 0));
+  assert.equal(body.statusFontes.filter(f=>f.implementada).length, 2);
+  assert.equal(body.statusFontes.length, 8);
+  assert.ok(body.statusFontes.filter(s=>s.implementada).every(s => s.totalResults > 0));
   assert.ok(requested.every(url => ['5', '6'].includes(url.searchParams.get('codigoModalidade'))));
   assert.equal(body.data[0].origens.length, 2);
 });
@@ -315,7 +358,8 @@ test('workers expose the actual on-demand execution mode instead of implying a c
   const { body } = await invoke(routes.get('/workers'), {});
   assert.equal(body.executionMode, 'on-demand');
   assert.equal(body.statusStorage, 'process-memory');
-  assert.ok(body.workers.every(worker => worker.status === 'idle' && worker.lastRunAt === null));
+  assert.ok(body.workers.filter(w=>w.implementada).every(worker => worker.status === 'idle' && worker.lastRunAt === null));
+  assert.ok(body.workers.filter(w=>!w.implementada).every(worker => worker.status === 'indisponivel' && worker.lastError));
 });
 
 test('DOU geographic pagination uses the official cursor and excludes unrelated publications', async () => {

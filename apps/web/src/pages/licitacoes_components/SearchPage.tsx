@@ -6,13 +6,13 @@ import { useITProductPreferences } from './itProductPreferences';
 import { cn } from './utils';
 import municipalityCatalog from '../../../../api/data/municipios-ibge.json';
 import { LicitacaoDetalhesModal } from './LicitacaoDetalhesModal';
-import { ACTIVE_SOURCES_KEY, ACTIVE_SOURCES_EVENT, SOURCES_CATALOG } from './PipelineMonitor';
+import { ACTIVE_SOURCES_KEY, ACTIVE_SOURCES_EVENT, SOURCES_CATALOG, IMPLEMENTED_SOURCE_IDS, UNAVAILABLE_SOURCES } from './PipelineMonitor';
 import { getBrazilToday, formatNoticeValue, getNoticeDeadline, isNoticeActive, isNoticeCurrent, compareNoticeValues } from './noticeData.mjs';
 
 const normalizeCityName = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const municipalities = municipalityCatalog.municipios;
 
-const ALL_SOURCE_IDS = SOURCES_CATALOG.map(s => s.id);
+const ALL_SOURCE_IDS = IMPLEMENTED_SOURCE_IDS;
 
 // Helper para headers de autenticação
 const getAuthHeaders = () => {
@@ -416,11 +416,14 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
                     <span>{s.shortName}</span>
                   </span>
                 ))}
-                {fontesAtivas.size < SOURCES_CATALOG.length && (
+                {fontesAtivas.size < ALL_SOURCE_IDS.length && (
                   <span className="text-[11px] text-[rgb(var(--crm-muted-rgb)_/_1)] self-center ml-1">
-                    ({SOURCES_CATALOG.length - fontesAtivas.size} desativadas)
+                    ({ALL_SOURCE_IDS.length - fontesAtivas.size} desativadas nesta tela; alertas cobrem todas)
                   </span>
                 )}
+                <span className="text-[11px] text-amber-700 dark:text-amber-300 self-center ml-1" title={UNAVAILABLE_SOURCES.map(s => `${s.name}: ${s.motivoIndisponibilidade}`).join('\n')}>
+                  ({UNAVAILABLE_SOURCES.length} cadastradas indisponíveis)
+                </span>
               </div>
             )}
           </div>

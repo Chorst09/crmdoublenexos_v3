@@ -28,20 +28,21 @@ const ESTADOS_BR = [
 
 const FONTES_CONFIG = [
   { id: 'pncp', nome: 'PNCP Oficial', descricao: 'Portal Nacional de Contratações Públicas', metodo: 'API REST', sync: 'Tempo Real', icon: '🏛️' },
-  { id: 'comprasnet', nome: 'ComprasNet', descricao: 'Licitações do Compras.gov.br (SIASG / Lei 8.666)', metodo: 'API REST', sync: 'Tempo Real', icon: '🇧🇷', defaultActive: false },
+  { id: 'comprasnet', nome: 'ComprasNet', descricao: 'Licitações do Compras.gov.br (SIASG / Lei 8.666)', metodo: 'API REST', sync: 'Tempo Real', icon: '🇧🇷' },
   { id: 'transparencia-curitiba', nome: 'Transparência Curitiba', descricao: 'Licitações e contratações do Portal da Transparência de Curitiba', metodo: 'Portal público', sync: 'Sob demanda', icon: '🏙️' },
-  { id: 'transparencia-federal', nome: 'Portal Transparência Federal', descricao: 'Licitações do Poder Executivo Federal via API oficial da CGU', metodo: 'API com token', sync: 'Sob demanda', icon: '🔎', defaultActive: false },
-  { id: 'dispensas', nome: 'Compras.gov.br Dispensas', descricao: 'Dispensas e inexigibilidades (Lei 8.666 e 14.133)', metodo: 'API REST', sync: 'Tempo Real', icon: '📄', defaultActive: false },
-  { id: 'contratacoes14133', nome: 'Contratações Lei 14.133', descricao: 'Contratações PNCP via Compras.gov.br', metodo: 'API REST', sync: 'Tempo Real', icon: '⚖️', defaultActive: false },
-  { id: 'arp', nome: 'Atas de Registro de Preço', descricao: 'Atas ARP vigentes do Compras.gov.br', metodo: 'API REST', sync: 'Tempo Real', icon: '📋', defaultActive: false },
-  { id: 'pregoes', nome: 'Pregões (SIASG)', descricao: 'Pregões legados do Compras.gov.br', metodo: 'API REST', sync: 'Tempo Real', icon: '📢', defaultActive: false },
+  { id: 'transparencia-federal', nome: 'Portal Transparência Federal', descricao: 'Licitações do Poder Executivo Federal via API oficial da CGU', metodo: 'API com token', sync: 'Sob demanda', icon: '🔎' },
+  { id: 'dispensas', nome: 'Compras.gov.br Dispensas', descricao: 'Dispensas e inexigibilidades (Lei 8.666 e 14.133)', metodo: 'API REST', sync: 'Tempo Real', icon: '📄' },
+  { id: 'contratacoes14133', nome: 'Contratações Lei 14.133', descricao: 'Contratações PNCP via Compras.gov.br', metodo: 'API REST', sync: 'Tempo Real', icon: '⚖️' },
+  { id: 'arp', nome: 'Atas de Registro de Preço', descricao: 'Atas ARP vigentes do Compras.gov.br', metodo: 'API REST', sync: 'Tempo Real', icon: '📋' },
+  { id: 'pregoes', nome: 'Pregões (SIASG)', descricao: 'Pregões legados do Compras.gov.br', metodo: 'API REST', sync: 'Tempo Real', icon: '📢' },
   { id: 'dou', nome: 'Imprensa Nacional (DOU)', descricao: 'Avisos, editais e contratações publicados no Diário Oficial da União', metodo: 'Consulta oficial', sync: 'Tempo Real', icon: '📰' },
-  { id: 'curitiba-ecompras', nome: 'e-Compras Curitiba', descricao: 'Portal de Compras Eletrônicas do Município de Curitiba', metodo: 'Portal público', sync: 'Sob demanda', icon: '🏙️', defaultActive: false }
+  { id: 'curitiba-ecompras', nome: 'e-Compras Curitiba', descricao: 'Portal de Compras Eletrônicas do Município de Curitiba', metodo: 'Portal público', sync: 'Sob demanda', icon: '🏙️' }
 ];
 
 const FONTES_STORAGE_KEY = 'b2g_fontes_integradas_v1';
 const LICITACOES_GERENCIADAS_KEY = 'b2g_licitacoes_gerenciadas_v1';
-const FONTES_PADRAO_ATIVAS = FONTES_CONFIG.filter(fonte => fonte.defaultActive !== false).map(fonte => fonte.id);
+// Todas as fontes cadastradas ligadas por padrão.
+const FONTES_PADRAO_ATIVAS = FONTES_CONFIG.map(fonte => fonte.id);
 
 const FONTES_PAGAS = [
   { portal: 'bll', nome: 'BLL Compras', descricao: 'Bolsa de Licitações e Leilões', metodo: 'Portal autenticado', sync: 'Sob demanda', icon: '⚖️' }
@@ -1465,7 +1466,7 @@ export default function PortalBusca() {
     setDataInicio(''); setDataFim(''); setDataPrazoInicio(''); setDataPrazoFim('');
     setCategoriasProdutoTI([]);
     setProdutoCustom('');
-    setOrdem('data_desc'); setFontesAtivas(fontesDisponiveis.filter(f => f.ativa !== false && f.defaultActive !== false).map(f => f.id));
+    setOrdem('data_desc'); setFontesAtivas(fontesDisponiveis.filter(f => f.ativa !== false).map(f => f.id));
     setResultados([]); setBuscaFeita(false); setErro('');
   };
 
