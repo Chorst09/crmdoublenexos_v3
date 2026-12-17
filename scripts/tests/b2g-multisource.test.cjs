@@ -912,3 +912,143 @@ test('both b2g-search copies share federal requests and PNCP identity extraction
     assert.ok(source.includes('uniqueResults'));
   }
 });
+
+test('federal transparency diagnoses missing token and agency, with signed fallback', async () => {
+  const { routes } = searchHarness(async value => {
+    const url = new URL(value);
+    if (url.hostname.includes('dadosabertos')) return jsonResponse({ resultado: [] });
+    return jsonResponse({ data: [pncpNotice('federal')] });
+  });
+  const { body } = await invoke(routes.get('/search'), { fontes: 'transparencia-federal' });
+  const codes = body.statusFontes[0].diagnosticos.map(d => d.codigo);
+  assert.deepEqual(codes, ['transparencia-federal-sem-token', 'transparencia-federal-sem-orgao']);
+  assert.ok(body.statusFontes[0].warnings.some(message => message.includes('chave de API não configurada')));
+  assert.ok(body.statusFontes[0].warnings.some(message => message.includes('código de órgão não configurado')));
+  assert.equal(body.statusFontes[0].status, 'fallback');
+  assert.ok(body.data[0].fonteOriginal);
+  assert.ok(body.data[0].origens[0].fallback);
+});
+
+test('federal transparency is explicitly skipped for location searches even when configured', async () => {
+  const requested = [];
+  const { routes } = searchHarness(async value => {
+    const url = new URL(value); requested.push(url);
+    if (url.hostname.includes('dadosabertos')) return jsonResponse({ resultado: [] });
+    return jsonResponse({ data: [pncpNotice('federal')] });
+  }, { PORTAL_TRANSPARENCIA_TOKEN: 'chave-ficticia-de-teste', PORTAL_TRANSPARENCIA_CODIGO_ORGAO: '00000' });
+  const { body } = await invoke(routes.get('/search'), { fontes: 'transparencia-federal', uf: 'PR' });
+  assert.deepEqual(body.statusFontes[0].diagnosticos.map(d => d.codigo), ['transparencia-federal-pulada-localizacao']);
+  assert.ok(body.statusFontes[0].warnings.some(message => message.includes('API oficial pulada')));
+  assert.equal(requested.some(url => url.hostname.includes('portaldatransparencia')), false);
+  assert.equal(body.statusFontes[0].status, 'fallback');
+});
+
+test('federal transparency HTTP refusal is diagnosed without exposing the key', async () => {
+  const { routes } = searchHarness(async value => {
+    const url = new URL(value);
+    if (url.hostname.includes('portaldatransparencia')) return new Response('', { status: 401 });
+    if (url.hostname.includes('dadosabertos')) return jsonResponse({ resultado: [] });
+    return jsonResponse({ data: [pncpNotice('federal')] });
+  }, { PORTAL_TRANSPARENCIA_TOKEN: 'chave-ficticia-de-teste', PORTAL_TRANSPARENCIA_CODIGO_ORGAO: '00000' });
+  const { body } = await invoke(routes.get('/search'), { fontes: 'transparencia-federal' });
+  assert.deepEqual(body.statusFontes[0].diagnosticos.map(d => d.codigo), ['transparencia-federal-http-erro']);
+  assert.ok(body.statusFontes[0].warnings.some(message => message.includes('rejeitada ou sem permissão (HTTP 401)')));
+  assert.equal(JSON.stringify(body).includes('chave-ficticia-de-teste'), false);
+  assert.equal(body.statusFontes[0].status, 'fallback');
+});
+
+test('/fontes exposes federal configuration readiness without values', async () => {
+  const { routes } = searchHarness(global.fetch, { PORTAL_TRANSPARENCIA_TOKEN: 'chave-ficticia-de-teste' });
+  const { body } = await invoke(routes.get('/fontes'), {});
+  const federal = body.fontes.find(source => source.id === 'transparencia-federal');
+  assert.deepEqual(federal.configuracao, { chaveConfigurada: true, codigoOrgaoConfigurado: false, configurada: false });
+  const ecompras = body.fontes.find(source => source.id === 'curitiba-ecompras');
+  assert.equal(ecompras.pausaBloqueioAte, null);
+  assert.equal(JSON.stringify(body).includes('chave-ficticia-de-teste'), false);
+});
+
+test('Curitiba transparency refusal does not suggest a missing credential', async () => {
+  const { routes } = searchHarness(async value => {
+    const url = new URL(value);
+    if (url.hostname.includes('transparencia.curitiba')) return new Response('', { status: 403 });
+    return jsonResponse({ data: [pncpNotice('12345678000199-1-000001/2026')] });
+  });
+  const { body } = await invoke(routes.get('/search'), { fontes: 'transparencia-curitiba', uf: 'PR', cidade: 'Curitiba' });
+  assert.deepEqual(body.statusFontes[0].diagnosticos.map(d => d.codigo), ['transparencia-curitiba-acesso-recusado']);
+  assert.ok(body.statusFontes[0].warnings.some(message => message.includes('não usa chave nem credencial')));
+  assert.equal(body.statusFontes[0].status, 'fallback');
+  assert.equal(body.data[0].fonte, 'Transparência Curitiba (PNCP)');
+  assert.equal(body.data[0].fonteOriginal, 'PNCP');
+  assert.equal(body.data[0].origens[0].fallback, 'PNCP');
+});
+
+test('Curitiba transparency unexpected HTML is diagnosed as layout change', async () => {
+  const { routes } = searchHarness(async value => {
+    const url = new URL(value);
+    if (url.hostname.includes('transparencia.curitiba')) return htmlResponse('<html><body>layout novo do portal</body></html>');
+    return jsonResponse({ data: [pncpNotice('12345678000199-1-000001/2026')] });
+  });
+  const { body } = await invoke(routes.get('/search'), { fontes: 'transparencia-curitiba', uf: 'PR', cidade: 'Curitiba' });
+  assert.deepEqual(body.statusFontes[0].diagnosticos.map(d => d.codigo), ['transparencia-curitiba-html-inesperado']);
+  assert.ok(body.statusFontes[0].warnings.some(message => message.includes('formato inesperado')));
+  assert.equal(body.statusFontes[0].status, 'fallback');
+});
+
+test('blocked e-Compras pauses portal calls and goes straight to signed fallback', async () => {
+  let portalCalls = 0;
+  const { routes } = searchHarness(async value => {
+    const url = new URL(value);
+    if (url.hostname === 'e-compras.curitiba.pr.gov.br') { portalCalls++; return new Response('', { status: 403 }); }
+    if (url.hostname.includes('transparencia.curitiba')) return new Response('', { status: 403 });
+    return jsonResponse({ data: [pncpNotice('12345678000199-1-000001/2026')] });
+  });
+  const query = { fontes: 'curitiba-ecompras', uf: 'PR', cidade: 'Curitiba' };
+  const first = await invoke(routes.get('/search'), query);
+  assert.equal(portalCalls, 1);
+  assert.ok(first.body.statusFontes[0].diagnosticos.some(d => d.codigo === 'ecompras-bloqueado'));
+  assert.equal(first.body.statusFontes[0].status, 'fallback');
+  assert.ok(first.body.data[0].fonteOriginal);
+  assert.ok(first.body.data[0].origens[0].fallback);
+
+  const second = await invoke(routes.get('/search'), query);
+  assert.equal(portalCalls, 1);
+  assert.ok(second.body.statusFontes[0].diagnosticos.some(d => d.codigo === 'ecompras-bloqueio-recente'));
+  assert.ok(second.body.statusFontes[0].warnings.some(message => message.includes('em pausa')));
+  assert.equal(second.body.statusFontes[0].status, 'fallback');
+
+  const fontes = await invoke(routes.get('/fontes'), {});
+  assert.ok(fontes.body.fontes.find(source => source.id === 'curitiba-ecompras').pausaBloqueioAte);
+});
+
+test('e-Compras pause expires and a successful response clears it', async () => {
+  let portalCalls = 0;
+  const { routes } = searchHarness(async value => {
+    const url = new URL(value);
+    if (url.hostname === 'e-compras.curitiba.pr.gov.br') {
+      portalCalls++;
+      return portalCalls === 1 ? new Response('', { status: 403 }) : htmlResponse('<html><body>portal acessível, sem licitações</body></html>');
+    }
+    if (url.hostname.includes('transparencia.curitiba')) return new Response('', { status: 403 });
+    return jsonResponse({ data: [pncpNotice('12345678000199-1-000001/2026')] });
+  }, { B2G_ECOMPRAS_BLOCK_PAUSE_MS: '30' });
+  const query = { fontes: 'curitiba-ecompras', uf: 'PR', cidade: 'Curitiba' };
+  await invoke(routes.get('/search'), query);
+  assert.equal(portalCalls, 1);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  const afterExpiry = await invoke(routes.get('/search'), query);
+  assert.equal(portalCalls, 2);
+  assert.ok(afterExpiry.body.statusFontes[0].diagnosticos.some(d => d.codigo === 'ecompras-sem-resultados'));
+  await invoke(routes.get('/search'), query);
+  assert.equal(portalCalls, 3);
+});
+
+test('both b2g-search copies diagnose transparency/e-Compras and pause blocked portal', () => {
+  for (const relative of ['../../apps/api/api/b2g-search.cjs', '../../backend/api/b2g-search.js']) {
+    const source = fs.readFileSync(path.resolve(__dirname, relative), 'utf8');
+    assert.ok(source.includes('const diagnosticoFonte'));
+    assert.ok(source.includes('ecompras-bloqueio-recente'));
+    assert.ok(source.includes('transparencia-federal-pulada-localizacao'));
+    assert.ok(source.includes('transparencia-curitiba-html-inesperado'));
+    assert.ok(source.includes('configuracaoTransparenciaFederal'));
+  }
+});

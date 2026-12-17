@@ -1048,6 +1048,25 @@ async function buscarComprasNet({ objeto, uf, cidade = '', codigoMunicipioIbge =
   return { resultados, errors };
 }
 
+// Diagnóstico estruturado por motivo (aditivo): warnings continuam textos
+// para a UI atual; diagnosticos expõem código estável para suporte/testes.
+const diagnosticoFonte = (codigo, mensagem) => ({ codigo, mensagem });
+
+// Pausa respeitosa do e-Compras: após bloqueio 401/403/WAF, não martelar o
+// portal a cada busca. Sem bypass, sem troca de identidade: só espera e usa
+// o fallback sinalizado. Padrão 30 min; B2G_ECOMPRAS_BLOCK_PAUSE_MS ajusta
+// (0 desliga a pausa). Estado em memória do processo, como os demais caches.
+let ecomprasBloqueadoAte = 0;
+const ecomprasPausaBloqueioMs = () => {
+  const valor = Number(process.env.B2G_ECOMPRAS_BLOCK_PAUSE_MS);
+  return Number.isFinite(valor) && valor >= 0 ? Math.min(valor, 24 * 60 * 60 * 1000) : 30 * 60 * 1000;
+};
+const registrarBloqueioECompras = () => {
+  const pausaMs = ecomprasPausaBloqueioMs();
+  ecomprasBloqueadoAte = pausaMs ? Date.now() + pausaMs : 0;
+  return pausaMs;
+};
+
 // ─── e-Compras Curitiba ──────────────────────────────────────────────────────
 
 const CURITIBA_ECOMPRAS_URL = 'https://e-compras.curitiba.pr.gov.br/';
@@ -1179,6 +1198,11 @@ const parseCuritibaRowsByPosition = (html) => {
 async function buscarCuritibaECompras({ objeto, uf, cidade, tamanhoPagina = 20, dataInicio, dataFim }) {
   const limit = Math.max(10, Math.min(Number(tamanhoPagina) || 20, 100));
   const diagnostics = [];
+  const diagnosticos = [];
+  const registrar = (codigo, mensagem) => {
+    diagnostics.push(mensagem);
+    diagnosticos.push(diagnosticoFonte(codigo, mensagem));
+  };
 
   if (uf && String(uf).trim().toUpperCase() !== 'PR') {
     return { resultados: [], errors: [] };
@@ -1187,34 +1211,54 @@ async function buscarCuritibaECompras({ objeto, uf, cidade, tamanhoPagina = 20, 
     return { resultados: [], errors: [] };
   }
 
-  try {
-    const res = await fetchWithRetry(CURITIBA_ECOMPRAS_URL, {
-      headers: {
-        Accept: 'text/html,application/xhtml+xml',
-        'Accept-Language': 'pt-BR,pt;q=0.9',
-        'User-Agent': 'Mozilla/5.0 (compatible; NexosCRM/2.0)'
-      }
-    }, { timeoutMs: 8000, retries: 0 });
-
-    if (res.ok) {
-      const html = await res.text();
-      if (/Access Denied|edgesuite|akamai/i.test(html)) {
-        diagnostics.push('Portal e-Compras bloqueou acesso programático.');
-      } else {
-        const data = deduplicar(parseCuritibaRowsByPosition(html))
-          .filter(item => matchObjeto(`${item.titulo} ${item.orgao} ${item.modalidade} ${item.numero}`, objeto))
-          .filter(item => isWithinDateRange(item.dataPublicacao || item.dataAbertura || item.dataEncerramento, dataInicio, dataFim))
-          .slice(0, limit);
-
-        if (data.length > 0) {
-          return { resultados: data, errors: [] };
+  const pausaRestanteMs = ecomprasBloqueadoAte - Date.now();
+  if (pausaRestanteMs > 0) {
+    registrar('ecompras-bloqueio-recente',
+      `e-Compras Curitiba bloqueou o acesso programático recentemente; portal em pausa por mais ${Math.max(1, Math.ceil(pausaRestanteMs / 60000))} min, consultada a fonte alternativa.`);
+  } else {
+    try {
+      const res = await fetchWithRetry(CURITIBA_ECOMPRAS_URL, {
+        headers: {
+          Accept: 'text/html,application/xhtml+xml',
+          'Accept-Language': 'pt-BR,pt;q=0.9',
+          'User-Agent': 'Mozilla/5.0 (compatible; NexosCRM/2.0)'
         }
+      }, { timeoutMs: 8000, retries: 0 });
+
+      if (res.ok) {
+        const html = await res.text();
+        if (/Access Denied|edgesuite|akamai/i.test(html)) {
+          const pausaMs = registrarBloqueioECompras();
+          registrar('ecompras-bloqueado',
+            `e-Compras Curitiba bloqueou o acesso programático (proteção do portal)${pausaMs ? `; novas tentativas pausadas por ${Math.round(pausaMs / 60000)} min` : ''}, consultada a fonte alternativa.`);
+        } else {
+          ecomprasBloqueadoAte = 0;
+          const data = deduplicar(parseCuritibaRowsByPosition(html))
+            .filter(item => matchObjeto(`${item.titulo} ${item.orgao} ${item.modalidade} ${item.numero}`, objeto))
+            .filter(item => isWithinDateRange(item.dataPublicacao || item.dataAbertura || item.dataEncerramento, dataInicio, dataFim))
+            .slice(0, limit);
+
+          if (data.length > 0) {
+            return { resultados: data, errors: [] };
+          }
+          registrar('ecompras-sem-resultados',
+            'e-Compras Curitiba respondeu sem licitações no recorte; consultada a fonte alternativa.');
+        }
+      } else if (res.status === 401 || res.status === 403) {
+        const pausaMs = registrarBloqueioECompras();
+        registrar('ecompras-bloqueado',
+          `e-Compras Curitiba bloqueou o acesso programático (HTTP ${res.status})${pausaMs ? `; novas tentativas pausadas por ${Math.round(pausaMs / 60000)} min` : ''}, consultada a fonte alternativa.`);
+      } else {
+        registrar('ecompras-http-erro',
+          `e-Compras Curitiba respondeu HTTP ${res.status}; consultada a fonte alternativa.`);
       }
-    } else {
-      diagnostics.push(`Portal e-Compras HTTP ${res.status}.`);
+    } catch (err) {
+      const timeout = /tempo limite|prazo/i.test(err.message || '');
+      registrar(timeout ? 'ecompras-timeout' : 'ecompras-indisponivel',
+        timeout
+          ? 'e-Compras Curitiba não respondeu dentro do prazo; consultada a fonte alternativa.'
+          : `e-Compras Curitiba indisponível (${err.message}); consultada a fonte alternativa.`);
     }
-  } catch (err) {
-    diagnostics.push(`Portal e-Compras indisponível: ${err.message}`);
   }
 
   const transparencia = await buscarTransparenciaCuritiba({
@@ -1231,11 +1275,13 @@ async function buscarCuritibaECompras({ objeto, uf, cidade, tamanhoPagina = 20, 
       resultados: transparencia.resultados.slice(0, limit).map(item => ({
         ...item,
         fonte: item.fonte,
+        fonteOriginal: item.fonteOriginal || item.fonte,
         fonteLogo: item.fonteLogo || '🏙️'
       })),
       errors: transparencia.errors || [],
       fallback: transparencia.fallback || 'Transparência Curitiba',
-      warnings: [...diagnostics, ...(transparencia.warnings || [])]
+      warnings: [...diagnostics, ...(transparencia.warnings || [])],
+      diagnosticos: [...diagnosticos, ...(transparencia.diagnosticos || [])]
     };
   }
 
@@ -1245,17 +1291,21 @@ async function buscarCuritibaECompras({ objeto, uf, cidade, tamanhoPagina = 20, 
       resultados: fallback.resultados.slice(0, limit).map(item => ({
         ...item,
         fonte: item.fonte,
+        fonteOriginal: item.fonteOriginal || item.fonte,
         fonteLogo: item.fonteLogo || '🏙️'
       })),
       errors: fallback.errors || [],
-      fallback: 'PNCP', warnings: [...diagnostics, ...(fallback.warnings || [])]
+      fallback: 'PNCP',
+      warnings: [...diagnostics, ...(fallback.warnings || [])],
+      diagnosticos: [...diagnosticos, ...(transparencia.diagnosticos || []), ...(fallback.diagnosticos || [])]
     };
   }
 
   return {
     resultados: [],
     errors: fallback.errors || [], fallback: 'PNCP',
-    warnings: [...diagnostics, ...(transparencia.errors || []), ...(fallback.warnings || [])]
+    warnings: [...diagnostics, ...(transparencia.errors || []), ...(fallback.warnings || [])],
+    diagnosticos: [...diagnosticos, ...(transparencia.diagnosticos || []), ...(fallback.diagnosticos || [])]
   };
 }
 
@@ -1266,7 +1316,7 @@ async function buscarPNCPCuritibaFallback({ objeto, dataInicio, dataFim, tamanho
   const result = await buscarPNCPPublicacao({ objeto, uf: 'PR', cidade: 'Curitiba', dataInicio, dataFim, tamanhoPagina,
     codigoMunicipioIbge: '4106902', modalidades: [6, 8, 4, 9, 5] });
   return { ...result, resultados: result.resultados.filter(item => normalizeSearchText(item.municipio) === 'curitiba')
-    .map(item => ({ ...item, fonte, fonteLogo: '🏙️' })), fallback: 'PNCP' };
+    .map(item => ({ ...item, fonte, fonteOriginal: item.fonteOriginal || item.fonte || 'PNCP', fonteLogo: '🏙️' })), fallback: 'PNCP' };
 }
 
 // ─── Transparência Curitiba - Licitações e contratações ──────────────────────
@@ -1410,6 +1460,29 @@ const parseCuritibaAsyncResponse = (body, previousHtml) => {
   return [...fields].map(([name, value]) => `<input name="${escapeAttribute(name)}" value="${escapeAttribute(value)}">`).join('') + panels.join('\n');
 };
 
+const diagnosticoTransparenciaCuritiba = (err, consultouAlternativa) => {
+  const sufixo = consultouAlternativa ? '; consultada a fonte alternativa oficial.' : '.';
+  const http = String(err.message || '').match(/^HTTP (\d{3})$/);
+  if (http && (http[1] === '401' || http[1] === '403')) {
+    return diagnosticoFonte('transparencia-curitiba-acesso-recusado',
+      `Transparência Curitiba: portal recusou o acesso (HTTP ${http[1]}). Esta fonte não usa chave nem credencial${sufixo}`);
+  }
+  if (http) {
+    return diagnosticoFonte('transparencia-curitiba-http-erro',
+      `Transparência Curitiba: portal respondeu HTTP ${http[1]}${sufixo}`);
+  }
+  if (/tabela|formulário|estrutura|colunas/i.test(err.message || '')) {
+    return diagnosticoFonte('transparencia-curitiba-html-inesperado',
+      `Transparência Curitiba: resposta do portal em formato inesperado (${err.message}); provável mudança de layout${sufixo}`);
+  }
+  if (/prazo|tempo limite/i.test(err.message || '')) {
+    return diagnosticoFonte('transparencia-curitiba-timeout',
+      `Transparência Curitiba: consulta direta excedeu o prazo reservado${sufixo}`);
+  }
+  return diagnosticoFonte('transparencia-curitiba-indisponivel',
+    `Transparência Curitiba: ${err.message}${sufixo}`);
+};
+
 async function buscarTransparenciaCuritiba({ objeto, uf, cidade, dataInicio, dataFim, tamanhoPagina = 20 }) {
   const resultados = [];
   const errors = [];
@@ -1475,12 +1548,13 @@ async function buscarTransparenciaCuritiba({ objeto, uf, cidade, dataInicio, dat
 
     return { resultados, errors };
   } catch (err) {
-    errors.push(`Transparência Curitiba: ${err.message}`);
-  }
-
-  if (resultados.length === 0) {
-    const alternative = await buscarPNCPCuritibaFallback({ objeto, dataInicio, dataFim, tamanhoPagina, fonte: 'Transparência Curitiba (PNCP)' });
-    return { ...alternative, warnings: errors };
+    const diagnostico = diagnosticoTransparenciaCuritiba(err, resultados.length === 0);
+    errors.push(diagnostico.mensagem);
+    if (resultados.length === 0) {
+      const alternative = await buscarPNCPCuritibaFallback({ objeto, dataInicio, dataFim, tamanhoPagina, fonte: 'Transparência Curitiba (PNCP)' });
+      return { ...alternative, warnings: errors, diagnosticos: [diagnostico, ...(alternative.diagnosticos || [])] };
+    }
+    return { resultados, errors, diagnosticos: [diagnostico] };
   }
 
   return { resultados, errors };
@@ -1491,26 +1565,49 @@ async function buscarTransparenciaCuritiba({ objeto, uf, cidade, dataInicio, dat
 async function buscarPortalTransparenciaFederalFallback(params) {
   const result = await buscarPNCPDadosAbertos({ ...params, esfera: 'F' });
   return { ...result, fallback: result.fallback || 'Compras.gov.br', resultados: result.resultados.map(item => ({
-    ...item, fonte: `${result.fallback || 'Compras.gov.br'} (alternativa à Transparência Federal)`, fonteLogo: '🔎'
+    ...item,
+    fonte: `${result.fallback || 'Compras.gov.br'} (alternativa à Transparência Federal)`,
+    fonteOriginal: item.fonteOriginal || item.fonte || result.fallback || 'Compras.gov.br',
+    fonteLogo: '🔎'
   })) };
 }
+
+// Prontidão de configuração sem expor valores (para /fontes e diagnóstico).
+const configuracaoTransparenciaFederal = (codigoOrgao = '') => {
+  const chaveConfigurada = Boolean(String(process.env.PORTAL_TRANSPARENCIA_TOKEN || process.env.PORTAL_TRANSPARENCIA_API_KEY || '').trim());
+  const codigoOrgaoConfigurado = Boolean(String(codigoOrgao || process.env.PORTAL_TRANSPARENCIA_CODIGO_ORGAO || '').trim());
+  return { chaveConfigurada, codigoOrgaoConfigurado, configurada: chaveConfigurada && codigoOrgaoConfigurado };
+};
 
 async function buscarPortalTransparenciaFederal({ objeto, uf, cidade = '', codigoMunicipioIbge = '', dataInicio, dataFim, tamanhoPagina = 20, codigoOrgao = '' }) {
   const resultados = [];
   const token = String(process.env.PORTAL_TRANSPARENCIA_TOKEN || process.env.PORTAL_TRANSPARENCIA_API_KEY || '').trim();
   const orgao = String(codigoOrgao || process.env.PORTAL_TRANSPARENCIA_CODIGO_ORGAO || '').trim();
 
-  if (!token) {
-    const fallback = await buscarPortalTransparenciaFederalFallback({ objeto, uf, cidade, codigoMunicipioIbge, dataInicio, dataFim, tamanhoPagina });
-    return { ...fallback, warnings: ['Portal da Transparência: chave de API não configurada; consultada a fonte pública alternativa.', ...(fallback.warnings || [])] };
-  }
-
-  const alternative = async warning => {
+  const alternative = async diagnosticos => {
     const result = await buscarPortalTransparenciaFederalFallback({ objeto, uf, cidade, codigoMunicipioIbge, dataInicio, dataFim, tamanhoPagina });
-    return { ...result, warnings: [warning, ...(result.warnings || [])] };
+    return {
+      ...result,
+      warnings: [...diagnosticos.map(diagnostico => diagnostico.mensagem), ...(result.warnings || [])],
+      diagnosticos: [...diagnosticos, ...(result.diagnosticos || [])]
+    };
   };
-  if (uf || cidade) return alternative('Consulta por localização realizada na fonte oficial alternativa.');
-  if (!orgao) return alternative('Portal Transparência Federal: órgão não configurado; consultada a fonte pública alternativa.');
+
+  // Motivos explícitos: a API federal só é chamada com chave + órgão e sem
+  // recorte por UF/cidade. Qualquer desvio vai para a alternativa sinalizada.
+  const diagnosticosConfiguracao = [];
+  if (!token) {
+    diagnosticosConfiguracao.push(diagnosticoFonte('transparencia-federal-sem-token',
+      'Transparência Federal: chave de API não configurada no servidor; consultada a fonte pública alternativa.'));
+  }
+  if (uf || cidade) {
+    diagnosticosConfiguracao.push(diagnosticoFonte('transparencia-federal-pulada-localizacao',
+      'Transparência Federal: API oficial pulada em busca com UF/cidade; consulta por localização realizada na fonte oficial alternativa.'));
+  } else if (!orgao) {
+    diagnosticosConfiguracao.push(diagnosticoFonte('transparencia-federal-sem-orgao',
+      'Transparência Federal: código de órgão não configurado no servidor; consultada a fonte pública alternativa.'));
+  }
+  if (diagnosticosConfiguracao.length) return alternative(diagnosticosConfiguracao);
 
   try {
     const url = new URL(`${PORTAL_TRANSPARENCIA_API_BASE}/licitacoes`);
@@ -1528,7 +1625,11 @@ async function buscarPortalTransparenciaFederal({ objeto, uf, cidade = '', codig
     }, { timeoutMs: 12000, retries: 0 });
 
     if (!res.ok) {
-      return alternative(`Portal Transparência Federal: HTTP ${res.status}; consultada a fonte pública alternativa.`);
+      const recusada = res.status === 401 || res.status === 403;
+      return alternative([diagnosticoFonte('transparencia-federal-http-erro',
+        recusada
+          ? `Transparência Federal: chave de API rejeitada ou sem permissão (HTTP ${res.status}); consultada a fonte pública alternativa.`
+          : `Transparência Federal: API respondeu HTTP ${res.status}; consultada a fonte pública alternativa.`)]);
     }
 
     const data = await safeJson(res);
@@ -1571,7 +1672,13 @@ async function buscarPortalTransparenciaFederal({ objeto, uf, cidade = '', codig
 
     return { resultados, errors: [] };
   } catch (err) {
-    return alternative(`Portal Transparência Federal: ${err.message}; consultada a fonte pública alternativa.`);
+    const codigo = /resposta inválida/i.test(err.message || '')
+      ? 'transparencia-federal-resposta-invalida'
+      : /tempo limite|prazo/i.test(err.message || '')
+        ? 'transparencia-federal-timeout'
+        : 'transparencia-federal-indisponivel';
+    return alternative([diagnosticoFonte(codigo,
+      `Transparência Federal: ${err.message}; consultada a fonte pública alternativa.`)]);
   }
 }
 
@@ -1651,8 +1758,17 @@ function ordenar(items, ordem = 'data_desc') {
 // ─── GET /api/b2g-search/fontes ───────────────────────────────────────────────
 
 router.get('/fontes', auth, (req, res) => {
+  // 'disponivel' é o contrato atual (catálogo); prontidão real de
+  // configuração/pausa vai em campos aditivos, sem valores de env.
   res.json({
-    fontes: WORKER_CATALOG.map(worker => ({ ...worker, status: 'disponivel' }))
+    fontes: WORKER_CATALOG.map(worker => ({
+      ...worker,
+      status: 'disponivel',
+      ...(worker.id === 'transparencia-federal' ? { configuracao: configuracaoTransparenciaFederal() } : {}),
+      ...(worker.id === 'curitiba-ecompras'
+        ? { pausaBloqueioAte: ecomprasBloqueadoAte > Date.now() ? new Date(ecomprasBloqueadoAte).toISOString() : null }
+        : {})
+    }))
   });
 });
 
@@ -1925,6 +2041,7 @@ const wrapWorker = async (id, fn, ...args) => {
       totalResults: resultados.length,
       fallback: result.fallback || null,
       warnings: result.warnings || [],
+      diagnosticos: result.diagnosticos || [],
       durationMs: Date.now() - startedAt
     };
     setWorkerStatus(id, snapshot);
@@ -1932,7 +2049,7 @@ const wrapWorker = async (id, fn, ...args) => {
   } catch (err) {
     const resultados = [...scope.partialResults.values()].map(item => ({ ...item, sourceId: id,
       origens: [{ id, nome: item.fonte || id, url: item.linkSistemaOrigem || item.link || '' }] }));
-    const snapshot = { id, runId, status: resultados.length ? 'partial' : 'error', lastRunAt: new Date().toISOString(), lastError: err.message, totalResults: resultados.length, durationMs: Date.now() - startedAt };
+    const snapshot = { id, runId, status: resultados.length ? 'partial' : 'error', lastRunAt: new Date().toISOString(), lastError: err.message, totalResults: resultados.length, warnings: [], diagnosticos: [], durationMs: Date.now() - startedAt };
     setWorkerStatus(id, snapshot);
     return { resultados, errors: [`${id}: ${err.message}`], fonteStatus: snapshot };
   } finally { clearTimeout(timer); }
