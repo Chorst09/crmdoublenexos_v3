@@ -6,6 +6,10 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: deploy-producao
+  cancel-in-progress: false
+
 jobs:
   deploy:
     name: Deploy to Production VPS
@@ -32,6 +36,9 @@ jobs:
 
             echo ">>> Gerando build do projeto..."
             npm run build
+
+            echo ">>> Publicando frontend em frontend/current..."
+            test -f apps/web/dist/index.html && bash scripts/publish-frontend.sh
 
             echo ">>> Reiniciando aplicação no PM2..."
             pm2 reload nexoscrm-api || pm2 restart nexoscrm-api
