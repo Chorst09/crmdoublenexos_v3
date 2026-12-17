@@ -49,7 +49,7 @@ const PRICE_PER_USER_BAND: Record<Coverage, [number, number]> = {
   '24x7': [70, 170],
 };
 
-export function ServiceDeskQuickEstimate() {
+export function ServiceDeskQuickEstimate({ defaultOpen = true }: { defaultOpen?: boolean } = {}) {
   const { taxRegimes, serviceDeskConfig } = useConfigurationStore();
   // Regime das Configurações Gerais e Tributárias (ou o escolhido no módulo).
   const regime = taxRegimes.find((r) => r.id === serviceDeskConfig.taxRegimeId) || taxRegimes.find((r) => r.active) || null;
@@ -83,11 +83,12 @@ export function ServiceDeskQuickEstimate() {
 
   return (
     <EstimateShell
-      title="Service Desk"
-      subtitle="Dimensione a equipe pelo volume de chamados e veja o preço por usuário e por chamado."
+      title="Conferência de mercado"
+      subtitle="Estimativa independente por Erlang C para comparar com o preço montado nas etapas acima."
       accent="bg-orange-500"
       icon={Headset}
       chips={['Erlang C', 'Shrinkage', 'Preço por usuário', 'Preço por chamado']}
+      defaultOpen={defaultOpen}
     >
       <EstimateLayout
         inputs={(

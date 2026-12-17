@@ -122,6 +122,15 @@ export function DataTabModule({
     }
   }, [localData, hasChanges, onAutoSave]);
 
+  // Ao sair da tela (ex.: "Avançar para a precificação"), grava o que ainda
+  // estava aguardando o auto-save para não perder a última edição.
+  const pendingSaveRef = useRef<{ data: ProjectData; pending: boolean }>({ data: localData, pending: false });
+  pendingSaveRef.current = { data: localData, pending: hasChanges };
+  useEffect(() => () => {
+    if (pendingSaveRef.current.pending) onAutoSave?.(pendingSaveRef.current.data);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Update local data when prop changes (only if values actually changed)
   const dataRef = useRef(data);
   useEffect(() => {
@@ -639,36 +648,6 @@ export function DataTabModule({
 
   return (
     <div className="space-y-6">
-      {/* Header with validation status */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <CardTitle className="flex items-center space-x-2">
-                {getValidationIcon()}
-                <span>Dados do Projeto</span>
-              </CardTitle>
-              {getCompletionBadge()}
-            </div>
-            <div className="flex items-center space-x-2">
-              {hasChanges && (
-                <Badge variant="outline" className="text-orange-600">
-                  <Clock className="h-3 w-3 mr-1" />
-                  Salvando...
-                </Badge>
-              )}
-              <Button 
-                onClick={handleSave} 
-                disabled={!hasChanges || isLoading}
-                size="sm"
-              >
-                Salvar
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-      </Card>
-
       {/* Validation Alerts */}
       {validation && validation.errors.length > 0 && (
         <Alert variant="destructive">

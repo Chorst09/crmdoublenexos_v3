@@ -54,6 +54,27 @@ function formatFieldLabel(field?: string) {
   return FIELD_LABELS[normalized] || field.replace(/_/g, ' ');
 }
 
+const STEP_LABELS: Record<string, string> = {
+  data: 'Dados do projeto',
+  team: 'Equipe',
+  scale: 'Escala',
+  taxes: 'Impostos',
+  variables: 'Variáveis',
+  'other-costs': 'Outros Custos',
+  budget: 'Orçamento',
+  forecast: 'Forecast',
+  result: 'Resultado',
+  negotiation: 'Negociação',
+  'final-analysis': 'Análise Final',
+};
+
+/** Traduz os códigos do motor de validação para uma frase legível. */
+function describeBlockingIssue(issue: string): string {
+  if (issue === 'critical_errors') return 'Há campos obrigatórios com erro nesta etapa.';
+  if (STEP_LABELS[issue]) return `Conclua a etapa "${STEP_LABELS[issue]}" antes de seguir.`;
+  return issue;
+}
+
 export interface ValidationTransitionProps {
   isOpen: boolean;
   onClose: () => void;
@@ -207,7 +228,7 @@ export function ValidationTransition({
               <div key={index} className="border-l-4 border-red-500 pl-4 py-2 bg-red-50 rounded-r">
                 <div className="flex items-center space-x-2">
                   <Shield className="w-4 h-4 text-red-500 flex-shrink-0" />
-                  <p className="text-sm font-medium text-red-700">{issue}</p>
+                  <p className="text-sm font-medium text-red-700">{describeBlockingIssue(issue)}</p>
                 </div>
               </div>
             ))}
