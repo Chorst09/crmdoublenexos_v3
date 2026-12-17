@@ -1,0 +1,145 @@
+/* Visual Executivo NEXOS v3 para Busca de Editais (padrão Dashboard Geral & B2G) */
+
+.nex-b2g-shell {
+  position: relative;
+  background:
+    radial-gradient(circle at 15% 10%, rgba(0, 204, 255, 0.2), transparent 36%),
+    radial-gradient(circle at 86% 16%, rgba(139, 92, 246, 0.2), transparent 38%),
+    radial-gradient(circle at 50% 88%, rgba(0, 118, 255, 0.16), transparent 46%),
+    #020816;
+}
+
+.nex-b2g-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(2, 8, 22, 0.56) 0%, rgba(2, 8, 22, 0.82) 48%, rgba(2, 8, 22, 0.94) 100%),
+    url('/b2g/govflow-header.png') center top / cover no-repeat;
+  opacity: 0.52;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.nex-b2g-sidebar {
+  position: relative;
+  z-index: 30;
+  background: linear-gradient(180deg, rgba(4, 13, 32, 0.94) 0%, rgba(3, 9, 22, 0.98) 100%);
+  border-right: 1px solid rgba(56, 189, 248, 0.22);
+  box-shadow: 8px 0 36px rgba(0, 12, 40, 0.65);
+  backdrop-filter: blur(20px);
+}
+
+.nex-b2g-nav-item {
+  position: relative;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: all 0.16s ease;
+}
+
+.nex-b2g-nav-item:hover {
+  border-color: rgba(56, 189, 248, 0.26);
+  background: rgba(14, 34, 72, 0.52);
+}
+
+.nex-b2g-nav-item.is-active {
+  border-color: rgba(34, 211, 238, 0.55);
+  background: linear-gradient(90deg, rgba(0, 204, 255, 0.16) 0%, rgba(59, 130, 246, 0.12) 60%, rgba(139, 92, 246, 0.1) 100%);
+  box-shadow: 0 0 22px rgba(0, 204, 255, 0.2), inset 0 1px 0 rgba(186, 230, 253, 0.18);
+}
+
+.nex-b2g-hero {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 18px;
+  background:
+    linear-gradient(95deg, rgba(4, 14, 36, 0.94) 0%, rgba(6, 22, 54, 0.8) 54%, rgba(16, 28, 68, 0.52) 100%),
+    url('/b2g/govflow-header.png') 85% 42% / cover no-repeat;
+  box-shadow:
+    0 12px 36px rgba(0, 16, 48, 0.5),
+    0 0 28px rgba(0, 204, 255, 0.12),
+    inset 0 1px 0 rgba(186, 230, 253, 0.14);
+}
+
+.nex-b2g-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 82% 25%, rgba(34, 211, 238, 0.22), transparent 42%),
+    radial-gradient(circle at 18% 80%, rgba(139, 92, 246, 0.16), transparent 40%);
+  pointer-events: none;
+}
+
+.nex-b2g-glass-card {
+  background: linear-gradient(155deg, rgba(7, 20, 48, 0.78) 0%, rgba(4, 12, 30, 0.88) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow:
+    0 10px 30px rgba(0, 8, 28, 0.5),
+    0 0 20px rgba(0, 170, 255, 0.08),
+    inset 0 1px 0 rgba(186, 230, 253, 0.1);
+  backdrop-filter: blur(16px);
+}
+
+.nex-b2g-input {
+  background: rgba(5, 14, 34, 0.84) !important;
+  border: 1px solid rgba(56, 189, 248, 0.26) !important;
+  color: #f1f5f9 !important;
+  backdrop-filter: blur(10px);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.nex-b2g-input:focus {
+  border-color: #22d3ee !important;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.18) !important;
+}
+
+.nex-b2g-kpi {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  padding: 12px 16px;
+  background: linear-gradient(155deg, rgba(8, 22, 52, 0.82) 0%, rgba(4, 12, 30, 0.9) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow: 0 8px 24px rgba(0, 8, 28, 0.42), inset 0 1px 0 rgba(186, 230, 253, 0.1);
+  backdrop-filter: blur(14px);
+}
+
+.nex-edital-card {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(8, 22, 52, 0.84) 0%, rgba(4, 11, 28, 0.92) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  box-shadow:
+    0 12px 32px rgba(0, 8, 26, 0.52),
+    0 0 22px rgba(0, 170, 255, 0.08),
+    inset 0 1px 0 rgba(186, 230, 253, 0.12);
+  backdrop-filter: blur(16px);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.nex-edital-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, #22d3ee, #3b82f6, #a855f7);
+  opacity: 0.85;
+}
+
+.nex-edital-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(34, 211, 238, 0.6);
+  box-shadow:
+    0 16px 40px rgba(0, 180, 255, 0.18),
+    0 0 28px rgba(139, 92, 246, 0.16);
+}
+
+.nex-edital-value-box {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 182, 212, 0.14));
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.14), inset 0 1px 0 rgba(167, 243, 208, 0.14);
+}

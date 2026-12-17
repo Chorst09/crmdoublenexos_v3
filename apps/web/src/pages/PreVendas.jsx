@@ -1,3 +1,5 @@
+import useDashboardSync from '../hooks/useDashboardSync';
+import { loadPreSalesDashboardRows } from '../utils/preSalesDashboardData.mjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
@@ -28,7 +30,9 @@ import {
   Mail,
   MapPin,
   Tags,
-  Globe2
+  Globe2,
+  User,
+  Users
 } from 'lucide-react';
 import {
   Chart as ChartJS,
@@ -285,6 +289,8 @@ export default function PreVendas() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [loading, setLoading] = useState(true);
+  const [dataErrors,setDataErrors] = useState({});
+  const setSourceError = (source,failed) => setDataErrors(previous=>({...previous,[source]:failed}));
 
   const [activities, setActivities] = useState([]);
   const [activitiesLoading, setActivitiesLoading] = useState(false);
@@ -330,21 +336,15 @@ export default function PreVendas() {
     loadPocs();
   }, []);
 
-  const loadSolicitacoes = async () => {
+  useDashboardSync(() => Promise.all([loadSolicitacoes(true), loadPreSalesActivities(true), loadRegistroOportunidades(true), loadPrevendasCadastros(true), loadPocs(true)]));
+
+  const loadSolicitacoes = async (silent = false) => {
     try {
-      setLoading(true);
-      const response = await axios.get(buildApiUrl('/pre-vendas?limit=200'), {
-        headers: getAuthHeaders()
+      if (silent !== true) setLoading(true);
+      const apiRows = await loadPreSalesDashboardRows(async(page,limit)=>{
+        const response=await axios.get(buildApiUrl(`/pre-vendas?limit=${limit}&page=${page}`),{headers:getAuthHeaders()});
+        return response.data;
       });
-
-      const apiRows = Array.isArray(response?.data?.solicitacoes)
-        ? response.data.solicitacoes
-        : Array.isArray(response?.data?.data)
-          ? response.data.data
-          : Array.isArray(response?.data)
-            ? response.data
-            : [];
-
       const mapped = apiRows.map((row) => ({
         id: row.id,
         numero: row.numero,
@@ -362,17 +362,19 @@ export default function PreVendas() {
       }));
 
       setSolicitacoes(mapped);
+      setSourceError('Solicitações',false);
     } catch (error) {
+      setSourceError('Solicitações',true);
       console.error('Erro ao carregar solicitações:', error);
       setSolicitacoes([]);
     } finally {
-      setLoading(false);
+      if (silent !== true) setLoading(false);
     }
   };
 
-  const loadPreSalesActivities = async () => {
+  const loadPreSalesActivities = async (silent = false) => {
     try {
-      setActivitiesLoading(true);
+      if (silent !== true) setActivitiesLoading(true);
       const response = await axios.get(buildApiUrl('/activities-simple'), {
         headers: getAuthHeaders()
       });
@@ -382,16 +384,18 @@ export default function PreVendas() {
         .filter((activity) => activity?.flow?.targetArea === 'PRE_VENDAS' || activity?.flow?.sourceArea === 'PRE_VENDAS')
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       setActivities(relatedToPreSales);
+      setSourceError('Atividades',false);
     } catch (error) {
+      setSourceError('Atividades',true);
       console.error('Erro ao carregar atividades do Pré-Vendas:', error);
     } finally {
-      setActivitiesLoading(false);
+      if (silent !== true) setActivitiesLoading(false);
     }
   };
 
-  const loadRegistroOportunidades = async () => {
+  const loadRegistroOportunidades = async (silent = false) => {
     try {
-      setRegistroLoading(true);
+      if (silent !== true) setRegistroLoading(true);
       const response = await axios.get(buildApiUrl('/prevendas-cadastros/oportunidades'), {
         headers: getAuthHeaders()
       });
@@ -404,11 +408,13 @@ export default function PreVendas() {
           : [];
 
       setRegistroOportunidades(rows);
+      setSourceError('Registro de oportunidades',false);
     } catch (error) {
+      setSourceError('Registro de oportunidades',true);
       console.error('Erro ao carregar registro de oportunidades:', error);
       setRegistroOportunidades([]);
     } finally {
-      setRegistroLoading(false);
+      if (silent !== true) setRegistroLoading(false);
     }
   };
 
@@ -457,27 +463,29 @@ export default function PreVendas() {
   };
 
 
-  const loadPrevendasCadastros = async () => {
+  const loadPrevendasCadastros = async (silent = false) => {
     try {
-      setCadastrosLoading(true);
+      if (silent !== true) setCadastrosLoading(true);
       const response = await axios.get(buildApiUrl('/prevendas-cadastros'), {
         headers: getAuthHeaders()
       });
       const payload = response?.data || {};
       setDistribuidores(Array.isArray(payload.distribuidores) ? payload.distribuidores : []);
       setFornecedores(Array.isArray(payload.fornecedores) ? payload.fornecedores : []);
+      setSourceError('Cadastros',false);
     } catch (error) {
+      setSourceError('Cadastros',true);
       console.error('Erro ao carregar cadastros de pré-vendas:', error);
       setDistribuidores([]);
       setFornecedores([]);
     } finally {
-      setCadastrosLoading(false);
+      if (silent !== true) setCadastrosLoading(false);
     }
   };
 
-  const loadPocs = async () => {
+  const loadPocs = async (silent = false) => {
     try {
-      setPocsLoading(true);
+      if (silent !== true) setPocsLoading(true);
       const response = await axios.get(buildApiUrl('/pre-sales-pocs'), {
         headers: getAuthHeaders()
       });
@@ -487,11 +495,13 @@ export default function PreVendas() {
           ? response.data.pocs
           : [];
       setPocs(rows);
+      setSourceError('POCs',false);
     } catch (error) {
+      setSourceError('POCs',true);
       console.error('Erro ao carregar POCs:', error);
       setPocs([]);
     } finally {
-      setPocsLoading(false);
+      if (silent !== true) setPocsLoading(false);
     }
   };
 
@@ -1167,6 +1177,7 @@ export default function PreVendas() {
 
   return (
     <div className="space-y-6">
+      {Object.values(dataErrors).some(Boolean) && <div role="alert" className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-400">Dados indisponíveis: {Object.entries(dataErrors).filter(([,failed])=>failed).map(([label])=>label).join(', ')}. Atualize para tentar novamente.</div>}
       <div
         ref={presentationRef}
         className={[

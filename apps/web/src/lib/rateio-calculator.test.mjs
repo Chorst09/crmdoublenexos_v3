@@ -69,6 +69,79 @@ assert.equal(pontualResult.billing.contractTotal, 0);
 assert.ok(pontualResult.billing.oneTimeTotal > 0);
 
 assert.deepEqual(validateCompositionSelection({ targetItems: targets, sourceItems: components }), []);
-assert.ok(validateCompositionSelection({ targetItems: targets.slice(0, 3), sourceItems: components }).some(issue => issue.includes('exatamente 4')));
+assert.deepEqual(validateCompositionSelection({ targetItems: targets.slice(0, 2), sourceItems: components }), []);
+assert.ok(validateCompositionSelection({ targetItems: [], sourceItems: components }).some(issue => issue.includes('ao menos 1 produto alvo')));
+
+// Cenario especifico: 2 produtos alvo com vinculacao 1-para-1 de componentes
+const fwItems = [
+  { sku: 'FW-40F', desc: 'Firewall 40F', ncm: '0000', custo: 5559.18, preco: 5559.18, qty: 1, un: 'UN' },
+  { sku: 'LIC-FW', desc: 'Licenciamento Firewall e SD WAN', ncm: '0000', custo: 2164.80, preco: 2164.80, qty: 1, un: 'UN' },
+  { sku: 'U6-AP', desc: 'UBIQUITI U6+ UNIFI AP AC WIFI6', ncm: '0000', custo: 3640.00, preco: 3640.00, qty: 3, un: 'UN' },
+  { sku: 'MK-RB', desc: 'MIKROTIK ROUTERBOARD RB4011IGS+RM', ncm: '0000', custo: 1562.64, preco: 1562.64, qty: 1, un: 'UN' },
+];
+const mappedResult = calcRateio(fwItems, [], {}, fwItems, {
+  targetSkus: ['FW-40F', 'U6-AP'],
+  sourceSkus: ['LIC-FW', 'MK-RB'],
+  sourceTargetMap: {
+    'LIC-FW': ['FW-40F'],
+    'MK-RB': ['U6-AP'],
+  },
+});
+const fwRow = mappedResult.results.find(r => r.prod.sku === 'FW-40F');
+const u6Row = mappedResult.results.find(r => r.prod.sku === 'U6-AP');
+assert.equal(fwRow.sourceCostTotal, 2164.80);
+assert.equal(fwRow.novoCusto, 7723.98);
+assert.deepEqual(fwRow.composedSourceSkus, ['LIC-FW']);
+assert.equal(u6Row.sourceCostTotal, 1562.64);
+assert.equal(u6Row.novoCusto, 4160.88);
+assert.deepEqual(u6Row.composedSourceSkus, ['MK-RB']);
+
+// Cenario 4 alvos com quantidades diferentes de componentes (4, 2, 3, 1) + locacao mensal
+const fourTargets = [
+  { sku: 'A1', desc: 'Alvo 1', ncm: '0000', custo: 1000, preco: 1000, qty: 2, un: '/mês' },
+  { sku: 'A2', desc: 'Alvo 2', ncm: '0000', custo: 500, preco: 500, qty: 1, un: '/mês' },
+  { sku: 'A3', desc: 'Alvo 3', ncm: '0000', custo: 800, preco: 800, qty: 4, un: '/mês' },
+  { sku: 'A4', desc: 'Alvo 4', ncm: '0000', custo: 300, preco: 300, qty: 1, un: '/mês' },
+];
+const tenComponents = [
+  { sku: 'C1', desc: 'Comp 1', ncm: '0000', custo: 100, preco: 100, qty: 1, un: 'UN' },
+  { sku: 'C2', desc: 'Comp 2', ncm: '0000', custo: 200, preco: 200, qty: 1, un: 'UN' },
+  { sku: 'C3', desc: 'Comp 3', ncm: '0000', custo: 150, preco: 150, qty: 2, un: 'UN' },
+  { sku: 'C4', desc: 'Comp 4', ncm: '0000', custo: 50, preco: 50, qty: 1, un: 'UN' },
+  { sku: 'C5', desc: 'Comp 5', ncm: '0000', custo: 300, preco: 300, qty: 1, un: 'UN' },
+  { sku: 'C6', desc: 'Comp 6', ncm: '0000', custo: 100, preco: 100, qty: 2, un: 'UN' },
+  { sku: 'C7', desc: 'Comp 7', ncm: '0000', custo: 400, preco: 400, qty: 1, un: 'UN' },
+  { sku: 'C8', desc: 'Comp 8', ncm: '0000', custo: 200, preco: 200, qty: 1, un: 'UN' },
+  { sku: 'C9', desc: 'Comp 9', ncm: '0000', custo: 200, preco: 200, qty: 1, un: 'UN' },
+  { sku: 'C10', desc: 'Comp 10', ncm: '0000', custo: 250, preco: 250, qty: 1, un: 'UN' },
+];
+const fourResult = calcRateio([...fourTargets, ...tenComponents], [], {}, [...fourTargets, ...tenComponents], {
+  targetSkus: ['A1', 'A2', 'A3', 'A4'],
+  sourceSkus: tenComponents.map(c => c.sku),
+  billingMode: 'mensal',
+  periodMonths: 24,
+  sourceTargetMap: {
+    C1: ['A1'], C2: ['A1'], C3: ['A1'], C4: ['A1'], // 4 componentes -> 100+200+300+50 = 650
+    C5: ['A2'], C6: ['A2'],                         // 2 componentes -> 300+200 = 500
+    C7: ['A3'], C8: ['A3'], C9: ['A3'],             // 3 componentes -> 400+200+200 = 800
+    C10: ['A4'],                                    // 1 componente  -> 250
+  },
+});
+const a1 = fourResult.results.find(r => r.prod.sku === 'A1');
+const a2 = fourResult.results.find(r => r.prod.sku === 'A2');
+const a3 = fourResult.results.find(r => r.prod.sku === 'A3');
+const a4 = fourResult.results.find(r => r.prod.sku === 'A4');
+assert.equal(a1.sourceCostTotal, 650);
+assert.equal(a1.novoCusto, 1325); // 1000 + (650 / 2)
+assert.equal(a2.sourceCostTotal, 500);
+assert.equal(a2.novoCusto, 1000); // 500 + 500
+assert.equal(a3.sourceCostTotal, 800);
+assert.equal(a3.novoCusto, 1000); // 800 + (800 / 4)
+assert.equal(a4.sourceCostTotal, 250);
+assert.equal(a4.novoCusto, 550);  // 300 + 250
+assert.equal(fourResult.billing.billingType, 'mensal');
+assert.equal(fourResult.billing.periodMonths, 24);
+assert.equal(fourResult.billing.recurringTotal, 1325 * 2 + 1000 + 1000 * 4 + 550);
+assert.equal(fourResult.billing.contractTotal, fourResult.billing.recurringTotal * 24);
 
 console.log('rateio-calculator: ok');

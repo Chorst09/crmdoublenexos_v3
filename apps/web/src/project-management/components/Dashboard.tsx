@@ -1,3 +1,5 @@
+import { buildProjectEntrySeries } from '../dashboardMetrics.mjs';
+import ExecutiveStatCard from '../../components/ExecutiveStatCard';
 import { Bar3DShape, Pie3DShape } from '../../components/charts/Chart3DShapes';
 import React, { useMemo, useState } from 'react';
 import {
@@ -66,19 +68,17 @@ export default function Dashboard({
   onCreateProject
 }: DashboardProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('TODOS');
+  const [scopeMode, setScopeMode] = useState<'all' | 'selected'>('all');
 
   const selectedProject = useMemo(() => {
+    if (scopeMode === 'all') return fallbackProject;
     return projects.find(project => project.id === activeProjectId) || projects[0] || fallbackProject;
-  }, [activeProjectId, projects]);
+  }, [activeProjectId, projects, scopeMode]);
 
   const projectIssues = useMemo(() => {
     if (!selectedProject || selectedProject.id === 'all') return issues;
 
-    const firstProjectId = projects[0]?.id;
-    return issues.filter(issue => {
-      if (issue.projectId === selectedProject.id) return true;
-      return !issue.projectId && selectedProject.id === firstProjectId;
-    });
+    return issues.filter(issue => issue.projectId === selectedProject.id);
   }, [issues, projects, selectedProject]);
 
   const filteredIssues = useMemo(() => {
@@ -90,38 +90,29 @@ export default function Dashboard({
     return STATUS_OPTIONS
       .filter((status): status is IssueStatus => status !== 'TODOS')
       .map(status => {
-        const total = projectIssues.filter(issue => issue.status === status).length;
+        const total = filteredIssues.filter(issue => issue.status === status).length;
         return {
           status,
           total,
-          percent: projectIssues.length ? Math.round((total / projectIssues.length) * 100) : 0,
+          percent: filteredIssues.length ? Math.round((total / filteredIssues.length) * 100) : 0,
           color: STATUS_COLORS[status]
         };
       });
-  }, [projectIssues]);
+  }, [filteredIssues]);
 
-  const doneCount = projectIssues.filter(issue => issue.status === 'CONCLUÍDO').length;
-  const riskCount = projectIssues.filter(issue => ['EM RISCO', 'ATUALIZAÇÃO NECESSÁRIA'].includes(issue.status)).length;
-  const activeCount = projectIssues.filter(issue => ['PLANEJAMENTO', 'EM PROGRESSO', 'EM ESPERA'].includes(issue.status)).length;
-  const completionRate = projectIssues.length ? Math.round((doneCount / projectIssues.length) * 100) : 0;
+  const doneCount = filteredIssues.filter(issue => issue.status === 'CONCLUÍDO').length;
+  const riskCount = filteredIssues.filter(issue => ['EM RISCO', 'ATUALIZAÇÃO NECESSÁRIA'].includes(issue.status)).length;
+  const activeCount = filteredIssues.filter(issue => ['PLANEJAMENTO', 'EM PROGRESSO', 'EM ESPERA'].includes(issue.status)).length;
+  const completionRate = filteredIssues.length ? Math.round((doneCount / filteredIssues.length) * 100) : 0;
 
-  const trendData = useMemo(() => {
-    const total = Math.max(projectIssues.length, 3);
-    return ['Sem 1', 'Sem 2', 'Sem 3', 'Sem 4', 'Sem 5', 'Sem 6'].map((label, index) => ({
-      label,
-      planejado: Math.max(1, Math.round(total * (0.45 + index * 0.12))),
-      progresso: Math.max(0, Math.round(activeCount * (0.35 + index * 0.1))),
-      concluido: Math.max(0, Math.round(doneCount * (0.25 + index * 0.16))),
-      risco: Math.max(0, Math.round(riskCount * (0.3 + index * 0.08)))
-    }));
-  }, [activeCount, doneCount, projectIssues.length, riskCount]);
+  const trendData = useMemo(() => buildProjectEntrySeries(filteredIssues), [filteredIssues]);
 
   const priorityRows = useMemo(() => {
     return ['Urgente', 'Alta', 'Normal', 'Baixa'].map(priority => ({
       priority,
-      fases: projectIssues.filter(issue => issue.priority === priority).length
+      fases: filteredIssues.filter(issue => issue.priority === priority).length
     }));
-  }, [projectIssues]);
+  }, [filteredIssues]);
 
   const distributionRows = statusRows.filter(row => row.total > 0);
 
@@ -162,10 +153,19 @@ export default function Dashboard({
                   Projeto
                 </span>
                 <select
-                  value={selectedProject.id}
-                  onChange={(event) => onProjectChange?.(event.target.value)}
-                  className="h-11 rounded-md border border-[var(--crm-border)] bg-transparent px-3 text-sm font-semibold text-[var(--crm-ink)] outline-none transition focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/20"
+                  value={scopeMode === 'all' ? 'all' : selectedProject.id}
+                  onChange={(event) => {
+                    const v = event.target.value;
+                    if (v === 'all') {
+                      setScopeMode('all');
+                    } else {
+                      setScopeMode('selected');
+                      onProjectChange?.(v);
+                    }
+                  }}
+                  className="h-11 rounded-md border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-rgb)/0.95)] px-3 text-sm font-semibold text-[var(--crm-ink)] outline-none transition focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/20"
                 >
+                  <option value="all">Todos os projetos ({projects.length} — Portfólio Consolidado)</option>
                   {projects.map(project => (
                     <option key={project.id} value={project.id}>{project.name}</option>
                   ))}
@@ -180,7 +180,7 @@ export default function Dashboard({
                 <select
                   value={statusFilter}
                   onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-                  className="h-11 rounded-md border border-[var(--crm-border)] bg-transparent px-3 text-sm font-semibold text-[var(--crm-ink)] outline-none transition focus:border-[#22c55e] focus:ring-2 focus:ring-[#22c55e]/20"
+                  className="h-11 rounded-md border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-rgb)/0.95)] px-3 text-sm font-semibold text-[var(--crm-ink)] outline-none transition focus:border-[#22c55e] focus:ring-2 focus:ring-[#22c55e]/20"
                 >
                   {STATUS_OPTIONS.map(status => (
                     <option key={status} value={status}>{status}</option>
@@ -190,26 +190,70 @@ export default function Dashboard({
             </div>
           </div>
 
-          <div className="mt-5 grid gap-3 lg:grid-cols-[1.2fr_1fr_.8fr]">
-            <InfoPanel title="Escopo" value={selectedProject.scope || 'Escopo ainda nao informado.'} accent="orange" />
-            <InfoPanel title="Objetivo" value={selectedProject.objective || 'Objetivo ainda nao informado.'} accent="green" />
-            <div className="rounded-lg border border-[var(--crm-border)] bg-[linear-gradient(135deg,rgba(37,99,235,0.16),rgba(246,180,11,0.08),rgb(var(--crm-surface-rgb)/0.96))] p-4">
-              <p className="text-[11px] font-black uppercase tracking-wide text-[var(--crm-muted)]">Projeto ativo</p>
-              <p className="mt-2 truncate text-lg font-black text-[rgb(var(--crm-ink-rgb)_/_1)]">{selectedProject.name}</p>
-              <p className="mt-1 text-xs font-bold text-[var(--pm-accent-text)]">{selectedProject.status || 'PLANEJADO'}</p>
+          <div className="mt-5 grid gap-3 lg:grid-cols-[1.1fr_1fr_.9fr]">
+            <InfoPanel title="Escopo" value={selectedProject.scope || 'Visão consolidada de todo o portfólio de projetos, fases, riscos e prazos.'} accent="orange" />
+            <InfoPanel title="Objetivo" value={selectedProject.objective || 'Monitorar entregas, gargalos e taxa de conclusão em tempo real.'} accent="green" />
+            <div className="rounded-xl border border-cyan-500/30 bg-[linear-gradient(135deg,rgba(6,182,212,0.16),rgba(37,99,235,0.14),rgb(var(--crm-surface-rgb)/0.96))] p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-black uppercase tracking-wide text-cyan-300">
+                  {scopeMode === 'all' ? 'Portfólio Consolidado' : 'Projeto Ativo'}
+                </p>
+                <span className="text-xs font-mono font-black text-emerald-300">{completionRate}%</span>
+              </div>
+              <p className="mt-1.5 truncate text-base font-black text-[rgb(var(--crm-ink-rgb)_/_1)]">
+                {scopeMode === 'all' ? `${projects.length} Projeto(s) • ${filteredIssues.length} Fases` : selectedProject.name}
+              </p>
+              <div className="mt-2.5 h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all" style={{ width: `${completionRate}%` }} />
+              </div>
             </div>
           </div>
+
+          {/* Saúde por Projeto (Portfólio) */}
+          {projects.length > 0 && (
+            <div className="mt-4 pt-4 border-t border-[var(--crm-border)] grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {projects.slice(0, 4).map((proj) => {
+                const pIssues = issues.filter((i) => i.projectId === proj.id);
+                const pDone = pIssues.filter((i) => i.status === 'CONCLUÍDO').length;
+                const pRisk = pIssues.filter((i) => ['EM RISCO', 'ATUALIZAÇÃO NECESSÁRIA'].includes(i.status)).length;
+                const pPct = pIssues.length ? Math.round((pDone / pIssues.length) * 100) : 0;
+                return (
+                  <button
+                    key={proj.id}
+                    type="button"
+                    onClick={() => {
+                      setScopeMode('selected');
+                      onProjectChange?.(proj.id);
+                    }}
+                    className="text-left rounded-xl border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-rgb)/0.7)] hover:border-cyan-500/50 p-3 transition-all"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-[var(--crm-ink)] truncate">{proj.name}</span>
+                      <span className="text-[11px] font-mono font-bold text-emerald-400">{pPct}%</span>
+                    </div>
+                    <div className="mt-2 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div className="h-full rounded-full bg-gradient-to-r from-blue-500 to-emerald-400" style={{ width: `${pPct}%` }} />
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-[10px] text-[var(--crm-muted)]">
+                      <span>{pIssues.length} fases</span>
+                      {pRisk > 0 ? <span className="text-amber-400 font-bold">{pRisk} em risco</span> : <span className="text-emerald-400">No prazo</span>}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </header>
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <KpiCard icon={Layers3} label="Fases totais" value={projectIssues.length.toString()} tone="cyan" delta="+14" />
+          <KpiCard icon={Layers3} label="Fases e tarefas" value={filteredIssues.length.toString()} tone="cyan" delta="Itens do filtro atual" />
           <KpiCard icon={CheckCircle2} label="Concluidas" value={doneCount.toString()} tone="green" delta={`${completionRate}%`} />
           <KpiCard icon={Flag} label="Em risco" value={riskCount.toString()} tone="orange" delta="atenção" />
-          <KpiCard icon={Zap} label="Em andamento" value={activeCount.toString()} tone="yellow" delta="+8%" />
+          <KpiCard icon={Zap} label="Em andamento" value={activeCount.toString()} tone="yellow" delta="Situação atual" />
         </div>
 
         <div className="grid gap-4 xl:grid-cols-[1.35fr_.85fr]">
-          <ChartPanel title="Evolução das fases" action="Últimas 6 semanas">
+          <ChartPanel title="Entradas por semana" action="Últimas 6 semanas · situação atual">
             <ResponsiveContainer width="100%" height={310}>
               <AreaChart data={trendData} margin={{ left: -18, right: 10, top: 10, bottom: 0 }}>
                 <defs>
@@ -346,30 +390,7 @@ function InfoPanel({ title, value, accent }: { title: string; value: string; acc
   );
 }
 
-function KpiCard({ icon: Icon, label, value, tone, delta }: { icon: any; label: string; value: string; tone: 'cyan' | 'green' | 'orange' | 'yellow'; delta: string }) {
-  const tones = {
-    cyan: ['#18c8df', 'rgba(24,200,223,0.16)'],
-    green: ['#22c55e', 'rgba(34,197,94,0.16)'],
-    orange: ['#2563eb', 'rgba(37,99,235,0.18)'],
-    yellow: ['#f6b40b', 'rgba(246,180,11,0.16)']
-  }[tone];
-
-  return (
-    <div className="relative overflow-hidden rounded-lg border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.88)] p-5 shadow-xl shadow-black/20">
-      <div className="absolute inset-y-0 right-0 w-32 opacity-80" style={{ background: `linear-gradient(135deg, transparent, ${tones[1]})` }} />
-      <div className="relative flex items-start justify-between gap-4">
-        <span className="flex h-11 w-11 items-center justify-center rounded-lg border" style={{ borderColor: `${tones[0]}55`, color: tones[0], background: tones[1] }}>
-          <Icon className="h-5 w-5" />
-        </span>
-        <span className="rounded-full px-2.5 py-1 text-xs font-black" style={{ color: tones[0], background: tones[1] }}>{delta}</span>
-      </div>
-      <div className="relative mt-7">
-        <p className="text-4xl font-black text-[rgb(var(--crm-ink-rgb)_/_1)]">{value}</p>
-        <p className="mt-2 text-sm font-semibold text-[var(--crm-muted)]">{label}</p>
-      </div>
-    </div>
-  );
-}
+function KpiCard({icon,label,value,tone,delta}: {icon:any;label:string;value:string;tone:'cyan'|'green'|'orange'|'yellow';delta:string}) {return <ExecutiveStatCard title={label} value={value} icon={icon} color={tone} subtitle={delta}/>;}
 
 function ChartPanel({ title, action, children }: { title: string; action: string; children: React.ReactNode }) {
   return (

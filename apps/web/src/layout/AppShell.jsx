@@ -1,9 +1,15 @@
+import { getDashboardMarket } from '../utils/dashboardMarket.mjs';
+import { NEON_DASHBOARD_ROUTES } from '../utils/dashboardPresentation';
 import { useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 
 export default function AppShell() {
+  const pathname = useLocation().pathname;
+  const normalizedPath = pathname.replace(/\/+$/, '').toLowerCase() || '/';
+  const executive = NEON_DASHBOARD_ROUTES.has(normalizedPath);
+  const market = getDashboardMarket(pathname);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -20,7 +26,7 @@ export default function AppShell() {
   };
 
   return (
-    <div className="relative flex h-screen min-h-screen text-[var(--crm-ink)]">
+    <div data-market={market || 'GENERAL'} className={`relative flex h-screen min-h-screen text-[var(--crm-ink)] ${executive ? 'nex-dashboard-shell' : ''}`}>
       <div className="crm-workspace-backdrop pointer-events-none fixed inset-0 -z-10" />
 
       <Sidebar
@@ -31,11 +37,13 @@ export default function AppShell() {
       />
 
       <main className="relative z-10 flex-1 min-w-0 flex flex-col min-h-0" id="main-content">
-        <Topbar onMenuClick={() => setSidebarOpen(true)} />
+        <div className={executive ? 'lg:hidden' : ''}>
+          <Topbar onMenuClick={() => setSidebarOpen(true)} />
+        </div>
 
         <div className="flex-1 overflow-y-auto">
-          <div className="px-4 sm:px-6 lg:px-8 pb-12 pt-6">
-            <div className="mx-auto w-full max-w-[1400px]">
+          <div className={executive ? 'px-2 sm:px-3 lg:px-4 pb-6 pt-2' : 'px-4 sm:px-6 lg:px-6 pb-8 pt-3'}>
+            <div className={executive ? 'mx-auto w-full max-w-[1600px]' : 'mx-auto w-full max-w-[1520px]'}>
               <div>
                 <Outlet />
               </div>

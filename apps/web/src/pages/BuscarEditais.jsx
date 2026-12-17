@@ -13,6 +13,9 @@ import {
   FileText,
   FileCheck,
   Settings,
+  Sparkles,
+  BookmarkCheck,
+  FolderCheck,
   ArrowLeft,
   Menu,
   X
@@ -22,10 +25,14 @@ import { AlertsPage } from './licitacoes_components/AlertsPage';
 import { AnalyticsDashboard } from './licitacoes_components/AnalyticsDashboard';
 import { GerenciadasPage } from './licitacoes_components/GerenciadasPage';
 import { AnaliseEditaisPage } from './licitacoes_components/AnaliseEditaisPage';
+import { AnaliseTRPage } from './licitacoes_components/AnaliseTRPage';
+import { TRsAnalisadosPage } from './licitacoes_components/TRsAnalisadosPage';
 import { EditaisAnalisadosPage } from './licitacoes_components/EditaisAnalisadosPage';
+import { DocumentacaoPage } from './licitacoes_components/DocumentacaoPage';
 import { PipelineMonitor } from './licitacoes_components/PipelineMonitor';
 import { ThemeProvider } from './licitacoes_components/context/ThemeContext';
 import { ThemeToggle } from './licitacoes_components/ThemeToggle';
+import './licitacoes_components/BuscarEditaisExecutive.css';
 
 const cn = (...classes) => classes.filter(Boolean).join(' ');
 
@@ -33,6 +40,7 @@ export default function BuscarEditais() {
   const navigate = useNavigate();
   const [currentView, setCurrentView] = useState('search');
   const [fichaParaBancada, setFichaParaBancada] = useState(null);
+  const [trParaBancada, setTrParaBancada] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const navigation = [
@@ -50,9 +58,21 @@ export default function BuscarEditais() {
     },
     { 
       id: 'analise', 
-      name: 'Análise de Editais/TR', 
-      subtitle: 'Extração automatizada e inteligência',
+      name: 'Análise de Editais', 
+      subtitle: 'Extração ConLicitação e inteligência',
       icon: FileText 
+    },
+    { 
+      id: 'analise_tr', 
+      name: 'Análise de TR', 
+      subtitle: 'TR × Datasheet e busca de modelos',
+      icon: Sparkles 
+    },
+    { 
+      id: 'trs_analisados', 
+      name: 'TRs Analisados', 
+      subtitle: 'Pareceres técnicos e modelos salvos',
+      icon: BookmarkCheck 
     },
     { 
       id: 'analisados', 
@@ -73,6 +93,12 @@ export default function BuscarEditais() {
       icon: Bell 
     },
     { 
+      id: 'documentacao', 
+      name: 'Documentação', 
+      subtitle: 'Certidões, habilitação e validade',
+      icon: FolderCheck 
+    },
+    { 
       id: 'pipeline', 
       name: 'Configurações',
       subtitle: 'Produtos de TI e fontes de busca',
@@ -82,7 +108,7 @@ export default function BuscarEditais() {
 
   return (
     <ThemeProvider>
-      <div className="relative flex h-full bg-[var(--crm-bg-base)] text-[var(--crm-ink)] overflow-hidden">
+      <div className="nex-b2g-shell relative flex h-full text-[var(--crm-ink)] overflow-hidden">
         {/* Backdrop escurecido no mobile */}
         {mobileMenuOpen && (
           <div
@@ -92,42 +118,41 @@ export default function BuscarEditais() {
           />
         )}
 
-        {/* Sidebar com tema escuro/teal (Drawer no mobile, fixo no desktop) */}
+        {/* Sidebar Executiva B2G (padrão NEXOS v3) */}
         <aside
           className={cn(
-            "fixed inset-y-0 left-0 z-50 w-72 flex flex-col h-full bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_1)] border-r border-[var(--crm-border)] dark:border-[var(--crm-border)] shadow-2xl transition-transform duration-300 ease-in-out",
-            "lg:static lg:translate-x-0 lg:shadow-xl lg:flex-shrink-0",
+            "nex-b2g-sidebar fixed inset-y-0 left-0 z-50 w-[248px] flex flex-col h-full transition-transform duration-300 ease-in-out",
+            "lg:static lg:translate-x-0 lg:flex-shrink-0",
             mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
           )}
         >
           {/* Brand */}
-          <div className="p-4 border-b border-[var(--crm-border)] dark:border-[var(--crm-border)] flex items-center justify-between">
-            <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_1)] border border-[var(--crm-border)] dark:border-[var(--crm-border)] flex-1 mr-2">
-              <div className="relative flex items-center justify-center w-9 h-6">
-                <div className="absolute left-0 w-5 h-5 rounded-full border-2 border-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.4)]" />
-                <div className="absolute right-0 w-5 h-5 rounded-full border-2 border-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.4)]" />
-                <div className="relative z-10 w-3.5 h-3.5 rounded-full bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_1)] border border-cyan-300/60 flex items-center justify-center text-[6px] font-black text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)]">
+          <div className="p-3.5 border-b border-cyan-500/15 flex items-center justify-between">
+            <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-slate-900/70 border border-cyan-500/25 flex-1 mr-2 shadow-[0_0_16px_rgba(6,182,212,0.12)]">
+              <div className="relative flex items-center justify-center w-8 h-5 shrink-0">
+                <div className="absolute left-0 w-4.5 h-4.5 rounded-full border-2 border-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.5)]" />
+                <div className="absolute right-0 w-4.5 h-4.5 rounded-full border-2 border-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.5)]" />
+                <div className="relative z-10 w-3 h-3 rounded-full bg-slate-950 border border-cyan-300/70 flex items-center justify-center text-[5.5px] font-black text-white">
                   AI
                 </div>
               </div>
-              <div className="flex flex-col">
-                <span className="font-bold text-xs tracking-tight text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)] leading-tight">
+              <div className="flex flex-col min-w-0">
+                <span className="font-bold text-xs tracking-tight text-white leading-tight truncate">
                   ChorstConsult
                 </span>
-                <span className="text-[9px] font-extrabold tracking-[0.2em] text-cyan-700 dark:text-cyan-400 uppercase leading-none mt-0.5">
-                  NEXOS AI
+                <span className="text-[9px] font-extrabold tracking-[0.2em] text-cyan-400 uppercase leading-none mt-0.5">
+                  GOVFLOW B2G
                 </span>
               </div>
             </div>
 
-            {/* Botão fechar gaveta no mobile */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(false)}
-              className="lg:hidden p-2 rounded-xl text-[rgb(var(--crm-muted-rgb)_/_1)] hover:text-[rgb(var(--crm-ink-rgb)_/_1)] hover:bg-[rgb(var(--crm-surface-2-rgb)_/_1)] border border-[var(--crm-border)]"
+              className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-700"
               aria-label="Fechar menu"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
           
@@ -135,7 +160,7 @@ export default function BuscarEditais() {
           <div className="px-3 pt-3">
             <button
               onClick={() => navigate('/b2g-dashboard')}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_1)] hover:bg-[rgb(var(--crm-surface-2-rgb)_/_1)] border border-[var(--crm-border)] dark:border-[var(--crm-border)] hover:border-cyan-400 text-cyan-700 dark:text-cyan-400 hover:text-[rgb(var(--crm-ink-rgb)_/_1)] transition-all text-xs font-black tracking-wider uppercase cursor-pointer group shadow-md"
+              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-500/15 to-blue-600/15 hover:from-cyan-500/25 hover:to-blue-600/25 border border-cyan-400/35 hover:border-cyan-300/70 text-cyan-200 hover:text-white transition-all text-[11px] font-extrabold tracking-wider uppercase cursor-pointer group shadow-[0_0_16px_rgba(6,182,212,0.12)]"
             >
               <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
               <span>Voltar ao CRM</span>
@@ -143,7 +168,10 @@ export default function BuscarEditais() {
           </div>
           
           {/* Navigation Cards */}
-          <div className="flex-1 py-3 px-3 space-y-2 overflow-y-auto custom-scrollbar">
+          <div className="flex-1 py-3 px-2.5 space-y-1.5 overflow-y-auto custom-scrollbar">
+            <div className="px-2 pb-1 text-[10px] font-extrabold uppercase tracking-[0.18em] text-cyan-400/75">
+              Módulos de Editais
+            </div>
             {navigation.map((item) => {
               const Icon = item.icon;
               const isActive = currentView === item.id;
@@ -156,35 +184,33 @@ export default function BuscarEditais() {
                     setMobileMenuOpen(false);
                   }}
                   className={cn(
-                    "relative w-full rounded-xl py-3 px-3 flex items-center gap-3 text-left transition-all cursor-pointer group",
-                    isActive 
-                      ? "bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_1)] border border-cyan-400 shadow-[0_0_12px_rgba(6,182,212,0.15)] text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)] font-semibold"
-                      : "bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_1)] hover:bg-[rgb(var(--crm-surface-2-rgb)_/_1)] border border-[var(--crm-border)] dark:border-[var(--crm-border)] hover:border-[var(--crm-border)] text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)] hover:text-[rgb(var(--crm-ink-rgb)_/_1)]"
+                    "nex-b2g-nav-item w-full rounded-xl py-2.5 px-2.5 flex items-center gap-2.5 text-left cursor-pointer group",
+                    isActive && "is-active"
                   )}
                 >
                   {isActive && (
-                    <div className="absolute left-0 top-2 bottom-2 w-1 bg-cyan-400 rounded-r-full shadow-[0_0_6px_#22d3ee]" />
+                    <div className="absolute left-0 top-2 bottom-2 w-1 bg-gradient-to-b from-cyan-400 to-blue-500 rounded-r-full shadow-[0_0_8px_#22d3ee]" />
                   )}
 
                   <div className={cn(
-                    "w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-all",
+                    "w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-all",
                     isActive
-                      ? "bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_1)] border border-cyan-400 text-cyan-700 dark:text-cyan-300"
-                      : "bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_1)] text-cyan-700 dark:text-cyan-400 border border-[var(--crm-border)] dark:border-[var(--crm-border)] group-hover:border-[var(--crm-border)] group-hover:text-cyan-700 dark:group-hover:text-cyan-300"
+                      ? "bg-cyan-500/20 border border-cyan-400/60 text-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.28)]"
+                      : "bg-slate-900/80 text-cyan-400/80 border border-slate-700/70 group-hover:border-cyan-500/40 group-hover:text-cyan-300"
                   )}>
-                    <Icon className="w-4 h-4" />
+                    <Icon className="w-3.5 h-3.5" />
                   </div>
 
                   <div className="flex-1 min-w-0">
                     <div className={cn(
                       "text-xs font-bold leading-tight truncate",
-                      isActive ? "text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)]" : "text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)]"
+                      isActive ? "text-white" : "text-slate-200 group-hover:text-white"
                     )}>
                       {item.name}
                     </div>
                     <div className={cn(
                       "text-[10px] leading-tight mt-0.5 truncate",
-                      isActive ? "text-cyan-700 dark:text-cyan-200" : "text-[#7bb0bc] group-hover:text-cyan-700 dark:group-hover:text-cyan-100"
+                      isActive ? "text-cyan-200/90" : "text-slate-400 group-hover:text-cyan-200/75"
                     )}>
                       {item.subtitle}
                     </div>
@@ -195,17 +221,17 @@ export default function BuscarEditais() {
           </div>
 
           {/* Footer */}
-          <div className="p-3 border-t border-[var(--crm-border)] dark:border-[var(--crm-border)] bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_1)]">
-            <ThemeToggle className="mb-3 w-full" />
-            <div className="flex items-center justify-between px-1 text-[9px] text-[rgb(var(--crm-muted-rgb)_/_1)] font-medium">
-              <span>DOUBLE TI & TELECOM</span>
-              <span>v2 • © 2026</span>
+          <div className="p-3 border-t border-cyan-500/15 bg-slate-950/60">
+            <ThemeToggle className="mb-2.5 w-full" />
+            <div className="flex items-center justify-between px-1 text-[9.5px] text-slate-400 font-semibold">
+              <span>DOUBLE TI &amp; TELECOM</span>
+              <span className="text-cyan-400">v3 • © 2026</span>
             </div>
           </div>
         </aside>
 
-        {/* Main Content com fundo escuro */}
-        <main className="flex-1 min-w-0 flex flex-col overflow-hidden bg-gradient-to-br from-[rgb(var(--crm-surface-2-rgb)_/_0.9)] via-[rgb(var(--crm-surface-2-rgb)_/_0.9)] to-[rgb(var(--crm-surface-2-rgb)_/_0.95)]">
+        {/* Main Content com fundo temático de governo */}
+        <main className="relative z-10 flex-1 min-w-0 flex flex-col overflow-hidden bg-transparent">
           {/* Header Mobile com Hamburger */}
           <div className="lg:hidden flex items-center justify-between px-4 py-3 bg-[rgb(var(--crm-surface-rgb)_/_0.95)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_0.95)] border-b border-[var(--crm-border)] shrink-0 z-20 shadow-sm">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -246,6 +272,22 @@ export default function BuscarEditais() {
                 onClearInitialFicha={() => setFichaParaBancada(null)}
               />
             )}
+            {currentView === 'analise_tr' && (
+              <AnaliseTRPage
+                initialAnalise={trParaBancada}
+                onClearInitialAnalise={() => setTrParaBancada(null)}
+                onNavigateToTRsAnalisados={() => setCurrentView('trs_analisados')}
+              />
+            )}
+            {currentView === 'trs_analisados' && (
+              <TRsAnalisadosPage
+                onOpenInAnaliseTR={(item) => {
+                  setTrParaBancada(item);
+                  setCurrentView('analise_tr');
+                }}
+                onNavigateToAnaliseTR={() => setCurrentView('analise_tr')}
+              />
+            )}
             {currentView === 'analisados' && (
               <EditaisAnalisadosPage 
                 onOpenInWorkbench={(ficha) => {
@@ -263,6 +305,7 @@ export default function BuscarEditais() {
             )}
             {currentView === 'gerenciadas' && <GerenciadasPage onNavigateToSearch={() => setCurrentView('search')} />}
             {currentView === 'alerts' && <AlertsPage />}
+            {currentView === 'documentacao' && <DocumentacaoPage />}
             {currentView === 'pipeline' && <PipelineMonitor />}
           </div>
         </main>

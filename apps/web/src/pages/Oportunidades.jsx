@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 
 import PageHeader from '../components/PageHeader';
-import AnimatedStats from '../components/AnimatedStats';
+import DashboardKPICard from '../components/DashboardKPICard';
 import GradientCard from '../components/GradientCard';
 import Modal from '../components/Modal';
 import OpportunityForm from '../components/OpportunityForm';
@@ -133,6 +133,16 @@ export default function Oportunidades() {
   const [sellerFilter, setSellerFilter] = useState('');
   const [viewMode, setViewMode] = useState('pipeline'); // 'pipeline' | 'historico'
   const [pipelineLayout, setPipelineLayout] = useState('kanban'); // 'kanban' | 'list'
+  
+  // M08: Paginação server-side
+  const [enablePagination, setEnablePagination] = useState(false);
+  const [pagination, setPagination] = useState({
+    currentPage: 1,
+    totalPages: 1,
+    itemsPerPage: 50,
+    totalItems: 0,
+    onPageChange: (page) => handlePageChange(page)
+  });
   const [pendingCloseOpportunity, setPendingCloseOpportunity] = useState(null);
   const [followUpFiles, setFollowUpFiles] = useState([]);
   const [followUpText, setFollowUpText] = useState('');
@@ -331,50 +341,107 @@ export default function Oportunidades() {
   const fetchOpportunities = async () => {
     try {
       setLoading(true);
-      const response = await fetch(scopedOpportunitiesUrl, {
+      
+      // M08: Se paginação habilitada, adiciona ?page=&limit=
+      const url = enablePagination 
+        ? `${scopedOpportunitiesUrl}&page=${pagination.currentPage}&limit=${pagination.itemsPerPage}`
+        : scopedOpportunitiesUrl;
+      
+      const response = await fetch(url, {
         headers: getAuthHeaders()
       });
       
       if (response.ok) {
         const data = await response.json();
-        const opportunitiesArray = Array.isArray(data) ? data : [];
-        const normalized = opportunitiesArray.map((opp) => {
-          if (!opp || typeof opp !== 'object') return opp;
-          const rawComp = opp.company || opp.COMPANY || null;
-          const rawOwner = opp.owner || opp.OWNER || null;
-          return {
-            ...opp,
-            id: opp.id ?? opp.ID ?? '',
-            title: opp.title ?? opp.TITLE ?? 'Oportunidade',
-            projectName: opp.projectName ?? opp.PROJECTNAME ?? opp.title ?? opp.TITLE ?? '',
-            stage: opp.stage ?? opp.STAGE ?? 'LEAD',
-            value: Number(opp.value ?? opp.VALUE ?? 0),
-            probability: Number(opp.probability ?? opp.PROBABILITY ?? 50),
-            leadEntryDate: opp.leadEntryDate ?? opp.LEADENTRYDATE ?? opp.createdAt ?? opp.CREATEDAT ?? null,
-            expectedCloseDate: opp.expectedCloseDate ?? opp.EXPECTEDCLOSEDATE ?? null,
-            actualCloseDate: opp.actualCloseDate ?? opp.ACTUALCLOSEDATE ?? null,
-            customerTurnDate: opp.customerTurnDate ?? opp.CUSTOMERTURNDATE ?? ((opp.stage ?? opp.STAGE) === 'WON' ? (opp.actualCloseDate ?? opp.ACTUALCLOSEDATE ?? null) : null),
-            exitDate: opp.exitDate ?? opp.EXITDATE ?? ((opp.stage ?? opp.STAGE) === 'LOST' ? (opp.actualCloseDate ?? opp.ACTUALCLOSEDATE ?? null) : null),
-            ownerId: opp.ownerId ?? opp.OWNERID ?? rawOwner?.id ?? rawOwner?.ID ?? '',
-            companyId: opp.companyId ?? opp.COMPANYID ?? rawComp?.id ?? rawComp?.ID ?? '',
-            number: opp.number ?? opp.NUMBER ?? '',
-            company: rawComp ? {
-              ...rawComp,
-              id: rawComp.id ?? rawComp.ID ?? '',
-              name: rawComp.name ?? rawComp.NAME ?? 'Empresa B2B',
-              clientType: rawComp.clientType ?? rawComp.CLIENTTYPE ?? 'B2B'
-            } : null,
-            owner: rawOwner ? {
-              ...rawOwner,
-              id: rawOwner.id ?? rawOwner.ID ?? '',
-              name: rawOwner.name ?? rawOwner.NAME ?? 'Responsável'
-            } : null
-          };
-        });
-        const filtered = normalized.filter((item) =>
-          isOpportunityInClientType(item, pipelineClientType, item?.company || null)
-        );
-        setOpportunities(filtered);
+        
+        // M08: Se backend retornar paginação
+        if (enablePagination && data.data && Array.isArray(data.data)) {
+          const opportunitiesArray = data.data;
+          const normalized = opportunitiesArray.map((opp) => {
+            if (!opp || typeof opp !== 'object') return opp;
+            const rawComp = opp.company || opp.COMPANY || null;
+            const rawOwner = opp.owner || opp.OWNER || null;
+            return {
+              ...opp,
+              id: opp.id ?? opp.ID ?? '',
+              title: opp.title ?? opp.TITLE ?? 'Oportunidade',
+              projectName: opp.projectName ?? opp.PROJECTNAME ?? opp.title ?? opp.TITLE ?? '',
+              stage: opp.stage ?? opp.STAGE ?? 'LEAD',
+              value: Number(opp.value ?? opp.VALUE ?? 0),
+              probability: Number(opp.probability ?? opp.PROBABILITY ?? 50),
+              leadEntryDate: opp.leadEntryDate ?? opp.LEADENTRYDATE ?? opp.createdAt ?? opp.CREATEDAT ?? null,
+              expectedCloseDate: opp.expectedCloseDate ?? opp.EXPECTEDCLOSEDATE ?? null,
+              actualCloseDate: opp.actualCloseDate ?? opp.ACTUALCLOSEDATE ?? null,
+              customerTurnDate: opp.customerTurnDate ?? opp.CUSTOMERTURNDATE ?? ((opp.stage ?? opp.STAGE) === 'WON' ? (opp.actualCloseDate ?? opp.ACTUALCLOSEDATE ?? null) : null),
+              exitDate: opp.exitDate ?? opp.EXITDATE ?? ((opp.stage ?? opp.STAGE) === 'LOST' ? (opp.actualCloseDate ?? opp.ACTUALCLOSEDATE ?? null) : null),
+              ownerId: opp.ownerId ?? opp.OWNERID ?? rawOwner?.id ?? rawOwner?.ID ?? '',
+              companyId: opp.companyId ?? opp.COMPANYID ?? rawComp?.id ?? rawComp?.ID ?? '',
+              number: opp.number ?? opp.NUMBER ?? '',
+              company: rawComp ? {
+                ...rawComp,
+                id: rawComp.id ?? rawComp.ID ?? '',
+                name: rawComp.name ?? rawComp.NAME ?? 'Empresa B2B',
+                clientType: rawComp.clientType ?? rawComp.CLIENTTYPE ?? 'B2B'
+              } : null,
+              owner: rawOwner ? {
+                ...rawOwner,
+                id: rawOwner.id ?? rawOwner.ID ?? '',
+                name: rawOwner.name ?? rawOwner.NAME ?? 'Responsável'
+              } : null
+            };
+          });
+          
+          const filtered = normalized.filter((item) =>
+            isOpportunityInClientType(item, pipelineClientType, item?.company || null)
+          );
+          
+          setOpportunities(filtered);
+          setPagination(prev => ({
+            ...prev,
+            totalPages: data.pagination?.totalPages || 1,
+            totalItems: data.pagination?.totalItems || filtered.length
+          }));
+        } else {
+          // Modo legado: array direto
+          const opportunitiesArray = Array.isArray(data) ? data : [];
+          const normalized = opportunitiesArray.map((opp) => {
+            if (!opp || typeof opp !== 'object') return opp;
+            const rawComp = opp.company || opp.COMPANY || null;
+            const rawOwner = opp.owner || opp.OWNER || null;
+            return {
+              ...opp,
+              id: opp.id ?? opp.ID ?? '',
+              title: opp.title ?? opp.TITLE ?? 'Oportunidade',
+              projectName: opp.projectName ?? opp.PROJECTNAME ?? opp.title ?? opp.TITLE ?? '',
+              stage: opp.stage ?? opp.STAGE ?? 'LEAD',
+              value: Number(opp.value ?? opp.VALUE ?? 0),
+              probability: Number(opp.probability ?? opp.PROBABILITY ?? 50),
+              leadEntryDate: opp.leadEntryDate ?? opp.LEADENTRYDATE ?? opp.createdAt ?? opp.CREATEDAT ?? null,
+              expectedCloseDate: opp.expectedCloseDate ?? opp.EXPECTEDCLOSEDATE ?? null,
+              actualCloseDate: opp.actualCloseDate ?? opp.ACTUALCLOSEDATE ?? null,
+              customerTurnDate: opp.customerTurnDate ?? opp.CUSTOMERTURNDATE ?? ((opp.stage ?? opp.STAGE) === 'WON' ? (opp.actualCloseDate ?? opp.ACTUALCLOSEDATE ?? null) : null),
+              exitDate: opp.exitDate ?? opp.EXITDATE ?? ((opp.stage ?? opp.STAGE) === 'LOST' ? (opp.actualCloseDate ?? opp.ACTUALCLOSEDATE ?? null) : null),
+              ownerId: opp.ownerId ?? opp.OWNERID ?? rawOwner?.id ?? rawOwner?.ID ?? '',
+              companyId: opp.companyId ?? opp.COMPANYID ?? rawComp?.id ?? rawComp?.ID ?? '',
+              number: opp.number ?? opp.NUMBER ?? '',
+              company: rawComp ? {
+                ...rawComp,
+                id: rawComp.id ?? rawComp.ID ?? '',
+                name: rawComp.name ?? rawComp.NAME ?? 'Empresa B2B',
+                clientType: rawComp.clientType ?? rawComp.CLIENTTYPE ?? 'B2B'
+              } : null,
+              owner: rawOwner ? {
+                ...rawOwner,
+                id: rawOwner.id ?? rawOwner.ID ?? '',
+                name: rawOwner.name ?? rawOwner.NAME ?? 'Responsável'
+              } : null
+            };
+          });
+          const filtered = normalized.filter((item) =>
+            isOpportunityInClientType(item, pipelineClientType, item?.company || null)
+          );
+          setOpportunities(filtered);
+        }
       }
     } catch (error) {
       console.error('Erro ao carregar oportunidades:', error);
@@ -522,6 +589,18 @@ export default function Oportunidades() {
       })
       .catch(() => {});
   }, [searchParams, opportunities, loading]);
+
+  // M08: Recarregar quando mudar página (se paginação habilitada)
+  useEffect(() => {
+    if (enablePagination) {
+      fetchOpportunities();
+    }
+  }, [pagination.currentPage, enablePagination]);
+
+  // M08: Handler de mudança de página
+  const handlePageChange = (page) => {
+    setPagination(prev => ({ ...prev, currentPage: page }));
+  };
 
   const moveOpportunity = async (id, stage, closePayload = null) => {
     try {
@@ -1285,7 +1364,7 @@ export default function Oportunidades() {
 
       {/* Stats Cards */}
       <div className={compactB2B ? 'grid grid-cols-2 xl:grid-cols-4 gap-3' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6'}>
-        <AnimatedStats
+        <DashboardKPICard
           size={compactB2B ? 'dense' : 'default'}
           title="Total de Oportunidades"
           value={filteredStats.total}
@@ -1295,7 +1374,7 @@ export default function Oportunidades() {
           trend={{ direction: 'up', value: '+12% este mês' }}
         />
         
-        <AnimatedStats
+        <DashboardKPICard
           size={compactB2B ? 'dense' : 'default'}
           title="Valor Total"
           value={formatCurrency(filteredStats.totalValue)}
@@ -1305,7 +1384,7 @@ export default function Oportunidades() {
           trend={{ direction: 'up', value: '+18% este mês' }}
         />
         
-        <AnimatedStats
+        <DashboardKPICard
           size={compactB2B ? 'dense' : 'default'}
           title="Taxa de Conversão"
           value={`${filteredStats.conversionRate.toFixed(1)}%`}
@@ -1315,7 +1394,7 @@ export default function Oportunidades() {
           trend={{ direction: 'up', value: '+2.3% este mês' }}
         />
         
-        <AnimatedStats
+        <DashboardKPICard
           size={compactB2B ? 'dense' : 'default'}
           title="Ticket Médio"
           value={formatCurrency(filteredStats.avgValue)}
@@ -1884,9 +1963,9 @@ export default function Oportunidades() {
                 </div>
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                <div className="rounded-2xl border border-emerald-300/35 bg-[linear-gradient(140deg,rgba(16,185,129,0.2),rgb(var(--crm-surface-2-rgb)_/_0.5))] p-5">
+                <div className="nex-stat-surface rounded-2xl border border-emerald-300/35 bg-[linear-gradient(140deg,rgba(16,185,129,0.2),rgb(var(--crm-surface-2-rgb)_/_0.5))] p-5">
                   <h3 className="text-xs uppercase tracking-[0.08em] font-semibold text-emerald-700/90 dark:text-emerald-100/90">Valor da Oportunidade</h3>
-                  <p className="mt-2 text-3xl font-bold text-emerald-700 dark:text-emerald-200">
+                  <p className="mt-2 text-3xl font-bold text-emerald-700 dark:text-emerald-200" data-stat-value>
                     {formatCurrency(selectedOpportunity.value)}
                   </p>
                 </div>

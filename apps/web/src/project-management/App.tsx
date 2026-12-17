@@ -1,3 +1,5 @@
+import useDashboardSync from '../hooks/useDashboardSync';
+import { loadDashboardPages } from '../utils/loadDashboardPages.mjs';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -5,7 +7,8 @@ import {
   BarChart2, LayoutTemplate, MoreHorizontal,
   Search, Bell, Settings, Plus, ChevronDown, CheckCircle2,
   List as ListIcon, Calendar, Activity, Upload,
-  Users2, GanttChartSquare, ArrowLeft, X, Target, Briefcase, DollarSign, Menu
+  Users2, GanttChartSquare, ArrowLeft, X, Target, Briefcase, DollarSign, Menu,
+  ClipboardCheck, ShieldAlert
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -20,6 +23,7 @@ import ActivityView from './components/ActivityView';
 import WorkloadView from './components/WorkloadView';
 import ProjectRACIMatrixView from './components/ProjectRACIMatrixView';
 import { HomeView, PlannedView, DocsView, WhiteboardsView, ProcessMappingBoard } from './components/GlobalViews';
+import ProjectExecutiveWorkspace from './components/ProjectExecutiveWorkspace';
 import TaskModal from './components/TaskModal';
 import CreateTaskModal from './components/CreateTaskModal';
 import { buildApiUrl, getAuthHeaders } from '../config/api';
@@ -29,7 +33,7 @@ function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-type ViewMode = 'board' | 'list' | 'dashboard' | 'team' | 'calendar' | 'gantt' | 'raci' | 'activity' | 'workload' | 'process';
+type ViewMode = 'board' | 'list' | 'dashboard' | 'team' | 'calendar' | 'gantt' | 'raci' | 'activity' | 'workload' | 'process' | 'executive' | 'deliverables' | 'billing' | 'governance';
 type ProjectStatus = NonNullable<Space['status']>;
 type ProjectPhase = NonNullable<Space['phase']>;
 type ProjectPriority = 'Baixa' | 'Normal' | 'Alta' | 'Urgente';
@@ -316,6 +320,8 @@ function mapProjectToSpace(project: ApiProject, index = 0): Space {
     successCriteria: String(metadata.successCriteria || ''),
     risks: String(metadata.risks || ''),
     notes: String(metadata.notes || ''),
+    description: project.description || '',
+    metadata,
     createdAt: project.createdAt,
     teamMembers
   };
@@ -619,6 +625,9 @@ export default function App({ onBack }: { onBack?: () => void }) {
   // State variables for Agentes, Brain, and Compartilhar modals
   const [isAgentsModalOpen, setIsAgentsModalOpen] = useState(false);
   const [isBrainModalOpen, setIsBrainModalOpen] = useState(false);
+  const [showProjectDetailsBar, setShowProjectDetailsBar] = useState(false);
+  const [showMoreViewsMenu, setShowMoreViewsMenu] = useState(false);
+  const [isSpacesSidebarCollapsed, setIsSpacesSidebarCollapsed] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
 
   // States for ClickUp Brain Chat integration
@@ -754,16 +763,11 @@ export default function App({ onBack }: { onBack?: () => void }) {
     setProjectLoadError('');
 
     try {
-      const response = await fetch(buildApiUrl('/projetos?limit=200'), {
-        headers: getAuthHeaders()
+      const projects = await loadDashboardPages(async (page: number, limit: number) => {
+        const response = await fetch(buildApiUrl(`/projetos?limit=${limit}&page=${page}`), {headers:getAuthHeaders(),cache:'no-store'});
+        if (!response.ok) throw new Error(`Erro ${response.status} ao carregar projetos`);
+        return response.json();
       });
-
-      if (!response.ok) {
-        throw new Error(`Erro ${response.status} ao carregar projetos`);
-      }
-
-      const payload = await response.json();
-      const projects = Array.isArray(payload) ? payload : payload.projects || payload.data || [];
       const mapped = Array.isArray(projects) ? projects.map(mapProjectToSpace) : [];
       const apiIssues = Array.isArray(projects)
         ? projects.flatMap((project: ApiProject) => {
@@ -847,6 +851,8 @@ export default function App({ onBack }: { onBack?: () => void }) {
     loadProjects();
     loadProjectDependencies();
   }, []);
+
+  useDashboardSync(loadProjects, {enabled:globalView === 'dashboards' || (globalView === 'spaces' && activeView === 'dashboard')});
 
   const activeProject = spaces.find(s => s.id === activeSpaceId) || spaces[0];
   const activeTeamUsers = (activeProject?.teamMembers || [])
@@ -1414,14 +1420,24 @@ export default function App({ onBack }: { onBack?: () => void }) {
       </nav>
       )}
 
-      {/* Second Sidebar (Spaces - Desktop) */}
-      {globalView === 'spaces' && !isDashboardFocus && (
-        <aside className="w-[280px] bg-[var(--crm-surface)] flex-shrink-0 hidden lg:flex flex-col h-full border-r border-[var(--crm-border)] z-20">
-          <div className="p-4 flex items-center justify-between border-b border-[var(--crm-border)] bg-[linear-gradient(90deg,rgba(37,99,235,0.13),transparent)]">
-          <h2 className="font-semibold text-[var(--crm-ink)]">Projetos</h2>
-          <button onClick={() => setIsCreatingSpace(true)} className="bg-[#2563eb] hover:bg-[#1d4ed8] text-[rgb(var(--crm-ink-rgb)_/_1)] hover:text-[rgb(var(--crm-ink-rgb)_/_1)] text-xs font-semibold px-3 py-2 rounded flex items-center gap-1 transition-colors">
-            <Plus className="w-3 h-3" /> Criar
-          </button>
+      {/* Second Sidebar (Spaces - Desktop, recolhível) */}
+      {globalView === 'spaces' && !isDashboardFocus && !isSpacesSidebarCollapsed && (
+        <aside className="w-[228px] bg-[#04142b]/90 backdrop-blur-md flex-shrink-0 hidden lg:flex flex-col h-full border-r border-[#38bdf8]/15 z-20">
+          <div className="p-3.5 flex items-center justify-between border-b border-white/10 bg-[linear-gradient(90deg,rgba(37,99,235,0.16),transparent)]">
+          <h2 className="font-bold text-sm text-white">Projetos</h2>
+          <div className="flex items-center gap-1.5">
+            <button onClick={() => setIsCreatingSpace(true)} className="bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-semibold px-2.5 py-1.5 rounded-md flex items-center gap-1 transition-colors">
+              <Plus className="w-3 h-3" /> Criar
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsSpacesSidebarCollapsed(true)}
+              className="rounded-md border border-white/15 bg-white/5 px-1.5 py-1 text-xs font-bold text-slate-300 hover:bg-white/10 hover:text-white"
+              title="Recolher lista de projetos para ganhar espaço"
+            >
+              «
+            </button>
+          </div>
         </div>
 
         <div className="p-3 flex-1 overflow-y-auto">
@@ -1552,86 +1568,176 @@ export default function App({ onBack }: { onBack?: () => void }) {
               />
             </div>
           ) : (
-          <>
-            {/* Project Header & Tabs */}
-            <div className="bg-[var(--crm-surface)] border-b border-[var(--crm-border)] flex-shrink-0">
-          <div className="px-4 sm:px-6 pt-3 sm:pt-4 pb-0 flex flex-col gap-3 sm:gap-4">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div className="flex items-center gap-2 text-base sm:text-xl font-bold text-[var(--crm-ink)] min-w-0 flex-1 mr-2">
-                <div className={cn("w-5 h-5 rounded-sm text-[10px] flex items-center justify-center font-bold text-[rgb(var(--crm-ink-rgb)_/_1)] mr-1 flex-shrink-0", activeProject?.color || "bg-[rgb(var(--crm-surface-rgb)_/_1)]")}>
-                  {activeProject?.initial || "P"}
+          <div
+            className="flex-1 flex flex-col overflow-hidden"
+            style={{
+              backgroundImage: "linear-gradient(180deg, rgba(2, 14, 34, 0.45) 0%, rgba(2, 14, 34, 0.88) 38%, rgba(1, 11, 29, 0.96) 100%), url('/images/pm-hero-bg.jpg')",
+              backgroundSize: 'cover',
+              backgroundPosition: 'center top'
+            }}
+          >
+            {/* Project Header & Tabs (Compacto e arejado) */}
+            <div className="relative z-30 bg-[#04142b]/75 backdrop-blur-md border-b border-[#38bdf8]/20 flex-shrink-0">
+              <div className="px-4 sm:px-6 pt-3 pb-2.5 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2.5 text-base sm:text-lg font-bold text-white min-w-0 flex-1 mr-2">
+                    {isSpacesSidebarCollapsed && (
+                      <button
+                        type="button"
+                        onClick={() => setIsSpacesSidebarCollapsed(false)}
+                        className="hidden lg:inline-flex items-center gap-1 rounded-md border border-[#38bdf8]/35 bg-[#0f2f54] px-2 py-1 text-xs font-bold text-[#38bdf8] hover:bg-[#163d6b]"
+                        title="Expandir lista de projetos"
+                      >
+                        » Projetos
+                      </button>
+                    )}
+                    <div className={cn("w-6 h-6 rounded-md text-[11px] flex items-center justify-center font-black text-white flex-shrink-0 shadow", activeProject?.color || "bg-[#2563eb]")}>
+                      {activeProject?.initial || "P"}
+                    </div>
+                    <span className="truncate max-w-[220px] sm:max-w-[460px] md:max-w-[680px]" title={activeProject?.name || "Projetos"}>
+                      {activeProject?.name || (isLoadingProjects ? "Carregando projetos..." : "Projetos")}
+                    </span>
+                    {activeProject && (
+                      <div className="hidden md:flex items-center gap-1.5 ml-1">
+                        <span className="rounded-full border border-[#38bdf8]/35 bg-[#061d3b]/90 px-2.5 py-0.5 text-[10px] font-bold text-[#38bdf8]">
+                          {PROJECT_STATUS_LABELS[activeProject.status || 'PLANEJADO']}
+                        </span>
+                        <span className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                          {activeProjectIssues.length} fases
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowProjectDetailsBar((v) => !v)}
+                          className="rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-[10px] font-semibold text-slate-300 hover:border-[#38bdf8]/50 hover:text-white transition-colors"
+                        >
+                          {showProjectDetailsBar ? 'Ocultar escopo' : 'Ver escopo'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 sm:gap-3 text-xs font-medium text-slate-300">
+                    <button onClick={() => setIsAgentsModalOpen(true)} className="hover:text-white flex items-center gap-1 transition-colors"><Users2 className="w-3.5 h-3.5 text-cyan-400" /> <span className="hidden sm:inline">Agentes</span></button>
+                    <button onClick={() => setIsBrainModalOpen(true)} className="hover:text-white flex items-center gap-1 transition-colors"><Sparkles className="w-3.5 h-3.5 text-teal-400" /> <span className="hidden sm:inline">Brain</span></button>
+                    <button onClick={handleOpenShareModal} className="hover:text-white flex items-center gap-1 transition-colors"><Users className="w-3.5 h-3.5 text-orange-400" /> <span className="hidden sm:inline">Compartilhar</span></button>
+                  </div>
                 </div>
-                <span className="truncate max-w-[200px] sm:max-w-[400px] md:max-w-[700px] lg:max-w-[900px]" title={activeProject?.name || "Projetos"}>
-                  {activeProject?.name || (isLoadingProjects ? "Carregando projetos..." : "Projetos")}
-                </span>
-                <span className="text-[var(--crm-muted)] font-normal flex-shrink-0 hidden sm:inline">/</span>
-                <ListIcon className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--crm-muted)] ml-1 flex-shrink-0 hidden sm:inline" /> <span className="flex-shrink-0 hidden sm:inline">Fases</span>
-                <ChevronDown className="w-4 h-4 text-[var(--crm-muted)] cursor-pointer flex-shrink-0 hidden sm:inline" />
-              </div>
 
-              <div className="flex items-center gap-2 sm:gap-4 text-xs font-medium text-[var(--crm-muted)]">
-                <button onClick={() => setIsAgentsModalOpen(true)} className="hover:text-[var(--crm-ink)] flex items-center gap-1 transition-colors"><Users2 className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" /> <span className="hidden sm:inline">Agentes</span></button>
-                <button onClick={() => setIsBrainModalOpen(true)} className="hover:text-[var(--crm-ink)] flex items-center gap-1 transition-colors"><Sparkles className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" /> <span className="hidden sm:inline">Brain</span></button>
-                <button onClick={handleOpenShareModal} className="hover:text-[var(--crm-ink)] flex items-center gap-1 transition-colors"><Users className="w-3.5 h-3.5 text-orange-700 dark:text-orange-400" /> <span className="hidden sm:inline">Compartilhar</span></button>
-              </div>
-            </div>
+                {/* Barra única limpa de abas */}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+                    {[
+                      { id: 'executive', icon: Briefcase, label: 'Executivo' },
+                      { id: 'deliverables', icon: ClipboardCheck, label: 'Entregas & Aceite' },
+                      { id: 'billing', icon: DollarSign, label: 'Financeiro & TRD' },
+                      { id: 'governance', icon: ShieldAlert, label: 'Governança & Riscos' },
+                      { id: 'raci', icon: CheckCircle2, label: 'Matriz RACI' },
+                      { id: 'list', icon: ListIcon, label: 'Lista' },
+                      { id: 'board', icon: LayoutTemplate, label: 'Quadro' },
+                      { id: 'gantt', icon: GanttChartSquare, label: 'Gantt' }
+                    ].map((t) => {
+                      const Icon = t.icon;
+                      const isActive = activeView === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveView(t.id as ViewMode);
+                            setShowMoreViewsMenu(false);
+                          }}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 transition-all whitespace-nowrap',
+                            isActive
+                              ? 'border-[#38bdf8]/70 bg-[#0f2f54] text-white shadow-[0_0_12px_rgba(56,189,248,0.2)]'
+                              : 'border-white/10 bg-[#061830]/60 text-slate-300 hover:border-[#38bdf8]/40 hover:text-white'
+                          )}
+                        >
+                          <Icon className={cn('h-3.5 w-3.5', isActive ? 'text-[#38bdf8]' : 'text-slate-400')} />
+                          <span>{t.label}</span>
+                        </button>
+                      );
+                    })}
 
-            <div className="flex items-center gap-3 sm:gap-6 overflow-x-auto text-xs sm:text-sm font-medium pb-2 custom-scrollbar">
-              <Tab icon={Users} label="Equipe" active={activeView === 'team'} onClick={() => setActiveView('team')} />
-              <Tab icon={BarChart2} label="Painéis" active={activeView === 'dashboard'} onClick={() => setActiveView('dashboard')} />
-              <Tab icon={ListIcon} label="Lista" active={activeView === 'list'} onClick={() => setActiveView('list')} />
-              <Tab icon={LayoutTemplate} label="Quadro" active={activeView === 'board'} onClick={() => setActiveView('board')} />
-              <Tab icon={Calendar} label="Calendário" active={activeView === 'calendar'} onClick={() => setActiveView('calendar')} />
-              <Tab icon={GanttChartSquare} label="Gantt" active={activeView === 'gantt'} onClick={() => setActiveView('gantt')} />
-              <Tab icon={CheckCircle2} label="Matriz RACI" active={activeView === 'raci'} onClick={() => setActiveView('raci')} />
-              <Tab icon={Activity} label="Atividade" active={activeView === 'activity'} onClick={() => setActiveView('activity')} />
-              <Tab icon={ListIcon} label="Carga de trabalho" active={activeView === 'workload'} onClick={() => setActiveView('workload')} />
-              <div className="flex items-center gap-1 text-[var(--crm-muted)] hover:text-[var(--crm-ink)] cursor-pointer pb-2 whitespace-nowrap">
-                <Plus className="w-3.5 h-3.5" /> Visualização
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Toolbar */}
-        <div className="px-4 sm:px-6 py-2.5 sm:py-3 flex flex-col gap-2.5 sm:gap-3 flex-shrink-0 bg-transparent border-b border-[var(--crm-border)]">
-          {activeProject && (
-            <div className="grid gap-2 sm:gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr]">
-              <div className="rounded-lg border border-[var(--crm-border)] bg-[var(--crm-surface)] p-2.5 sm:p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--crm-muted)]">Escopo</p>
-                <p className="mt-0.5 line-clamp-2 text-xs text-[var(--crm-ink)]">{activeProject.scope || 'Escopo ainda não informado.'}</p>
-              </div>
-              <div className="rounded-lg border border-[var(--crm-border)] bg-[var(--crm-surface)] p-2.5 sm:p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--crm-muted)]">Objetivo</p>
-                <p className="mt-0.5 line-clamp-2 text-xs text-[var(--crm-ink)]">{activeProject.objective || 'Objetivo ainda não informado.'}</p>
-              </div>
-              <div className="grid grid-cols-2 gap-2 sm:gap-3 col-span-1 sm:col-span-2 lg:col-span-1">
-                <div className="rounded-lg border border-[var(--crm-border)] bg-[linear-gradient(140deg,rgba(37,99,235,0.16),rgb(var(--crm-surface-rgb)/0.98))] p-2.5 sm:p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--crm-muted)]">Status</p>
-                  <p className="mt-0.5 text-xs sm:text-sm font-black text-[var(--pm-accent-text)] truncate">{PROJECT_STATUS_LABELS[activeProject.status || 'PLANEJADO']}</p>
+                    {/* Menu Mais Visões */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setShowMoreViewsMenu((v) => !v)}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 transition-all whitespace-nowrap',
+                          ['calendar', 'dashboard', 'team', 'activity', 'workload'].includes(activeView)
+                            ? 'border-[#38bdf8]/70 bg-[#0f2f54] text-white'
+                            : 'border-white/10 bg-[#061830]/60 text-slate-300 hover:border-[#38bdf8]/40 hover:text-white'
+                        )}
+                      >
+                        <span>Mais visões</span>
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      </button>
+                      {showMoreViewsMenu && (
+                        <div className="absolute right-0 top-full z-50 mt-1.5 w-48 rounded-xl border border-[#38bdf8]/35 bg-[#061830] p-1.5 shadow-2xl">
+                          {[
+                            { id: 'calendar', icon: Calendar, label: 'Calendário' },
+                            { id: 'dashboard', icon: BarChart2, label: 'Painéis' },
+                            { id: 'team', icon: Users, label: 'Equipe' },
+                            { id: 'activity', icon: Activity, label: 'Atividade' },
+                            { id: 'workload', icon: ListIcon, label: 'Carga de trabalho' }
+                          ].map((item) => {
+                            const Icon = item.icon;
+                            const isActive = activeView === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  setActiveView(item.id as ViewMode);
+                                  setShowMoreViewsMenu(false);
+                                }}
+                                className={cn(
+                                  'w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors',
+                                  isActive ? 'bg-[#0f2f54] text-white' : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                                )}
+                              >
+                                <Icon className="h-3.5 w-3.5 text-[#38bdf8]" />
+                                <span>{item.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div className="rounded-lg border border-[var(--crm-border)] bg-[linear-gradient(140deg,rgba(34,197,94,0.14),rgb(var(--crm-surface-rgb)/0.98))] p-2.5 sm:p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--crm-muted)]">Fases</p>
-                  <p className="mt-0.5 text-xs sm:text-sm font-black text-[#22c55e]">{activeProjectIssues.length}</p>
-                </div>
               </div>
             </div>
-          )}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <button onClick={() => alert('Controles de Visão (Filtros, Agrupamento)')} className="bg-[var(--crm-surface)] hover:bg-[var(--crm-surface-2)] text-[var(--crm-ink)] px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 border border-[var(--crm-border)]">
-              <LayersIcon className="w-3.5 h-3.5 text-[#2563eb]" /> Controles
-            </button>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 text-[var(--crm-muted)]">
-              <button onClick={() => alert('Busca específica na lista atual')} className="hover:bg-[var(--crm-surface)] p-1.5 rounded" title="Buscar"><Search className="w-3.5 h-3.5" /></button>
-              <button onClick={() => alert('Configurações da visualização atual')} className="hover:bg-[var(--crm-surface)] p-1.5 rounded" title="Configurações"><Settings className="w-3.5 h-3.5" /></button>
-              <div className="h-4 w-px bg-[rgb(var(--crm-surface-rgb)_/_1)] mx-0.5"></div>
-              <button onClick={handleCreateTask} className="bg-[#2563eb] hover:bg-[#1d4ed8] text-[rgb(var(--crm-ink-rgb)_/_1)] px-3 sm:px-4 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm whitespace-nowrap">
-                <Plus className="w-3.5 h-3.5" /> Fase <ChevronDown className="w-3 h-3 ml-0.5" />
-              </button>
-            </div>
-          </div>
-        </div>
+            {/* Detalhes de Escopo/Objetivo colapsáveis (só ocupa espaço quando solicitado) */}
+            {showProjectDetailsBar && activeProject && (
+              <div className="px-4 sm:px-6 py-3 grid gap-3 grid-cols-1 md:grid-cols-2 border-b border-white/10 bg-[#04142b]/45">
+                <div className="rounded-xl border border-[#38bdf8]/20 bg-[#061830]/75 backdrop-blur-md p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-[#7db3db]">Escopo</p>
+                  <p className="mt-1 text-xs text-slate-100 leading-relaxed">{activeProject.scope || 'Escopo ainda não informado.'}</p>
+                </div>
+                <div className="rounded-xl border border-[#38bdf8]/20 bg-[#061830]/75 backdrop-blur-md p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-[#7db3db]">Objetivo</p>
+                  <p className="mt-1 text-xs text-slate-100 leading-relaxed">{activeProject.objective || 'Objetivo ainda não informado.'}</p>
+                </div>
+              </div>
+            )}
+
+            {/* Toolbar operacional apenas nas visões de Fases/Tarefas */}
+            {['list', 'board', 'calendar', 'gantt', 'workload'].includes(activeView) && (
+              <div className="px-4 sm:px-6 py-2 flex items-center justify-between gap-2 flex-wrap flex-shrink-0 bg-transparent border-b border-white/10">
+                <button onClick={() => alert('Controles de Visão (Filtros, Agrupamento)')} className="bg-[#061830]/75 hover:bg-[#0f2f54] text-slate-200 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border border-white/10">
+                  <LayersIcon className="w-3.5 h-3.5 text-[#38bdf8]" /> Controles
+                </button>
+                <div className="flex items-center gap-2 text-slate-300">
+                  <button onClick={handleCreateTask} className="bg-[#2563eb] hover:bg-[#1d4ed8] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm whitespace-nowrap">
+                    <Plus className="w-3.5 h-3.5" /> Fase
+                  </button>
+                </div>
+              </div>
+            )}
 
         {/* View Renderer */}
         <div className="flex-1 overflow-hidden relative bg-transparent">
@@ -1673,13 +1779,47 @@ export default function App({ onBack }: { onBack?: () => void }) {
           )}
           {activeView === 'calendar' && <CalendarView issues={activeProjectIssues} onTaskClick={setSelectedTask} />}
           {activeView === 'gantt' && <GanttView issues={activeProjectIssues} />}
-          {activeView === 'raci' && activeProject && <ProjectRACIMatrixView issues={activeProjectRaciIssues} users={activeTeamUsers} onUpdateIssue={handlePersistedIssueChange} />}
+          {activeView === 'raci' && activeProject && (
+            <ProjectRACIMatrixView
+              issues={activeProjectRaciIssues}
+              users={activeTeamUsers}
+              onUpdateIssue={handlePersistedIssueChange}
+              deliverables={((activeProject.metadata as any)?.executive?.entregaveis) || []}
+              onUpdateDeliverableRaci={async (deliverableId, userId, role) => {
+                const exec = (activeProject.metadata as any)?.executive;
+                if (!exec || !Array.isArray(exec.entregaveis)) return;
+                const nextEntregaveis = exec.entregaveis.map((del: any) => {
+                  if (del.id !== deliverableId) return del;
+                  const nextRaci = { ...(del.raci || {}) };
+                  if (role) nextRaci[userId] = role;
+                  else delete nextRaci[userId];
+                  return { ...del, raci: nextRaci };
+                });
+                const nextMetadata = { ...(activeProject.metadata || {}), executive: { ...exec, entregaveis: nextEntregaveis } };
+                setSpaces((prev) => prev.map((s) => (s.id === activeProject.id ? { ...s, metadata: nextMetadata } : s)));
+                await fetch(buildApiUrl(`/projetos/${activeProject.id}`), {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+                  body: JSON.stringify({ metadata: nextMetadata })
+                }).catch(() => {});
+              }}
+            />
+          )}
           {activeView === 'process' && activeProject && <ProcessMappingBoard key={activeProject.id} activeProject={activeProject} onBack={() => setActiveView('dashboard')} />}
           {activeView === 'activity' && <ActivityView project={activeProject} issues={activeProjectIssues} users={activeTeamUsers} onTaskClick={setSelectedTask} />}
           {activeView === 'workload' && <WorkloadView issues={activeProjectIssues} users={activeTeamUsers} />}
+          {(activeView === 'executive' || activeView === 'deliverables' || activeView === 'billing' || activeView === 'governance') && activeProject && (
+            <ProjectExecutiveWorkspace
+              project={activeProject}
+              issues={activeProjectIssues}
+              mode={activeView}
+              onProjectMetadataUpdated={(projId, newMeta) => {
+                setSpaces((prev) => prev.map((s) => (s.id === projId ? { ...s, metadata: newMeta } : s)));
+              }}
+            />
+          )}
         </div>
-
-          </>
+          </div>
           )
         ) : (
           <div className="flex-1 overflow-hidden relative bg-transparent">
@@ -1697,6 +1837,7 @@ export default function App({ onBack }: { onBack?: () => void }) {
                   setGlobalView('spaces');
                   setActiveView('dashboard');
                 }}
+                onOpenWhiteboards={() => setGlobalView('whiteboards')}
                 onEditProject={editProject}
                 onDeleteProject={deleteProject}
               />

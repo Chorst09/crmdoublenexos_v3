@@ -1,0 +1,331 @@
+/* Reference skin: midnight glass, illuminated edges and sculpted chart surfaces.
+   Scoped to the general dashboard; shared CRM pages retain their own theme. */
+.nex-executive {
+  position: relative;
+  isolation: isolate;
+  padding: 16px 20px 12px;
+  background: radial-gradient(ellipse at 0 40%, #00375c32, transparent 45%), #010b1d;
+  --nex-muted: #b6cce5;
+  font-family: 'Segoe UI', Arial, sans-serif;
+}
+.nex-executive::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 275px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, #010a1d00 0%, #010b1d05 28%, #010b1dba 78%, #010b1d 100%), url('/dashboard/nexos-city-energy.png') 65% 38% / cover no-repeat;
+}
+.nex-executive :is(h1, h2, h3, h4) {
+  font-family: 'Segoe UI', Arial, sans-serif;
+  font-style: normal;
+  letter-spacing: -.02em;
+}
+.nex-welcome {
+  min-height: 76px;
+  padding: 4px 0 14px;
+  margin-bottom: 14px;
+  border: 0;
+  border-bottom: 1px solid #00bfff66;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: 0 4px 20px -8px #00bfff44;
+  overflow: visible;
+}
+.nex-welcome::before { display: none; }
+.nex-welcome-copy { gap: 14px; }
+.nex-welcome h1 { font-size: clamp(22px, 1.85vw, 30px); font-weight: 750; text-shadow: 0 2px 14px #001326; }
+.nex-eyebrow { display: none; }
+.nex-welcome p { font-size: 12px; color: #c2d8ef; text-shadow: 0 2px 6px #000; }
+.nex-welcome-copy > svg { stroke-width: 3; filter: drop-shadow(0 3px 0 #0058b7) drop-shadow(0 0 10px #00baff); }
+.nex-select, .nex-refresh { background: #00122ce6; border-color: #008bc780; box-shadow: inset 0 1px 4px #59dfff24, 0 0 13px #00bfff16; padding: 8px 10px; }
+.nex-welcome-user-group { display: flex; align-items: center; gap: 8px; margin-left: 4px; padding-left: 10px; border-left: 1px solid #1d649455; }
+.nex-icon-pill { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; border: 1px solid #1688bc66; background: #01142be0; color: #c7e7ff; transition: border-color .15s, background .15s; }
+.nex-icon-pill:hover { border-color: #00caff; background: #05254d; }
+.nex-icon-dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #ff4466; box-shadow: 0 0 8px #ff4466; }
+.nex-user-pill { display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px 3px 4px; border-radius: 999px; border: 1px solid #1e73a866; background: #01142bd9; color: #eef6ff; text-align: left; }
+.nex-user-pill strong { display: block; font-size: 11px; font-weight: 700; line-height: 1.15; max-width: 115px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nex-user-pill small { display: block; font-size: 8.5px; letter-spacing: .1em; color: #8cb7db; }
+.nex-user-avatar { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(135deg, #00bfff, #1450b8); color: #fff; font-size: 10.5px; font-weight: 800; box-shadow: 0 0 10px #00bfff55; }
+@media (max-width: 1024px) { .nex-welcome-user-group { display: none; } }
+.nex-panel {
+  background: radial-gradient(ellipse at 8% 0%, #0042743d, transparent 64%), linear-gradient(140deg, #02122bf2, #00091bee);
+  border: 1px solid #237baf99;
+  border-radius: 13px;
+  box-shadow: inset 0 1px 1px #a0eaff25, inset 0 -8px 22px #00316c15, 0 7px 15px #00071380, 0 0 12px #008cff0c;
+}
+.nex-panel::after { box-shadow: inset 1px 1px 0 #57ddff1a; }
+.nex-kpis { gap: 13px; margin-bottom: 14px; }
+/* Print 3 KPI neon effects per card + single-line currency values (Geral, B2B & B2G) */
+.nex-executive .nex-kpis > .nex-stat-card:nth-child(1) { --kpi-glow: #00d9ff; }
+.nex-executive .nex-kpis > .nex-stat-card:nth-child(2) { --kpi-glow: #7a68ff; }
+.nex-executive .nex-kpis > .nex-stat-card:nth-child(2)::after { filter: hue-rotate(48deg) saturate(1.4); }
+.nex-executive .nex-kpis > .nex-stat-card:nth-child(3) { --kpi-glow: #ffb72b; }
+.nex-executive .nex-kpis > .nex-stat-card:nth-child(3)::after { filter: hue-rotate(195deg) saturate(1.5) brightness(1.1); }
+.nex-executive .nex-kpis > .nex-stat-card:nth-child(4) { --kpi-glow: #00e5a3; }
+.nex-executive .nex-kpis > .nex-stat-card:nth-child(4)::after { filter: hue-rotate(-32deg) saturate(1.3); }
+.nex-executive .nex-kpis > .nex-stat-card {
+  min-height: 108px;
+  padding: 14px 13px;
+  border: 1px solid color-mix(in srgb, var(--kpi-glow, #00d9ff) 72%, transparent) !important;
+  background: radial-gradient(ellipse at 92% 100%, color-mix(in srgb, var(--kpi-glow, #00d9ff) 26%, transparent), transparent 62%), radial-gradient(ellipse at 10% 0%, color-mix(in srgb, var(--kpi-glow, #00d9ff) 22%, transparent), transparent 56%), linear-gradient(145deg, #061834f2, #020b1df7) !important;
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--kpi-glow, #00d9ff) 45%, transparent), 0 0 18px color-mix(in srgb, var(--kpi-glow, #00d9ff) 22%, transparent), 0 6px 14px #000a !important;
+}
+.nex-executive .nex-kpis .nex-stat-card__value {
+  font-size: clamp(16px, 1.32vw, 22px) !important;
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+  letter-spacing: -0.02em;
+}
+.nex-executive .nex-kpis > .nex-health {
+  border-color: #9366ffcc !important;
+  background: radial-gradient(ellipse at 92% 95%, #7c3aed52, transparent 62%), linear-gradient(135deg, #091d3ee8, #020b1df5) !important;
+  box-shadow: inset 0 1px 2px #c4b5fd40, 0 0 20px #8b5cf62e, 0 6px 14px #000a !important;
+}
+.nex-kpi {
+  min-height: 110px;
+  gap: 13px;
+  padding: 15px 13px;
+  border-color: #00b8edb0;
+  background: radial-gradient(ellipse at 8% 0%, #0076ae55, transparent 65%), linear-gradient(145deg, #01152eec, #00091bf7);
+  box-shadow: inset 0 2px 3px #4ddfff38, 0 6px 13px #00091b, 0 0 9px #00bfff18;
+}
+.nex-kpi::before {
+  inset: auto 0 0 auto;
+  width: 78%; height: 43%;
+  transform: none;
+  border: 0;
+  border-radius: inherit;
+  box-shadow: none;
+  background: url('/dashboard/neon-ribbons.svg') right bottom / 100% 100% no-repeat;
+  opacity: .95;
+}
+.nex-kpi > div { position: relative; min-width: 0; z-index: 1; }
+.nex-kpi h2, .nex-health h2 { font-size: 11px; font-weight: 600; color: #c4d8f1; }
+.nex-kpi strong { font-size: clamp(16px, 1.32vw, 24px); font-weight: 750; line-height: 1.45; white-space: nowrap; text-shadow: 0 2px 4px #000b; }
+.nex-kpi small { font-size: 10px; font-weight: 600; }
+.nex-kpi small span { font-size: 9px; font-weight: 400; }
+.nex-icon {
+  position: relative;
+  z-index: 1;
+  width: 51px; height: 55px;
+  color: #00dfff;
+  border-radius: 13px;
+  border-color: #00bdf7;
+  background: radial-gradient(ellipse at 18% 0%, #71faff5c, transparent 60%), linear-gradient(135deg, #0095cd, #003d86 78%);
+  box-shadow: inset 2px 2px 3px #a2ffff4d, inset -3px -4px 6px #00113e7d, 3px 5px 0 #000b2a88, 0 0 19px #00b7ff65;
+}
+.nex-icon .nex-sculpted-icon { width: 41px; height: 45px; }
+.nex-sculpted-icon { overflow: visible; filter: drop-shadow(0 3px 1px #00152b99) drop-shadow(0 0 6px currentColor); }
+.nex-amber .nex-icon {
+  color: #ffe62d;
+  border-color: #ffd100;
+  background: radial-gradient(ellipse at 10% 0%, #fff89775, transparent 60%), linear-gradient(135deg, #f7a100, #984000);
+  box-shadow: inset 2px 2px 3px #fffca773, inset -3px -4px 6px #6c1e0077, 3px 5px 0 #29100077, 0 0 23px #ff91008a;
+}
+.nex-health { gap: 12px; background: linear-gradient(135deg, #032745e0, #010a1af2); }
+.nex-ring { width: 77px; height: 77px; box-shadow: 0 3px 0 #00091d, 0 0 14px #006fa51f; background: conic-gradient(from 215deg, #00e68a 0 var(--ring-green), #ffd528 var(--ring-green) var(--ring-yellow), #00baff var(--ring-yellow) var(--progress), #102443 var(--progress)); }
+.nex-ring::before { inset: 7px; background: radial-gradient(ellipse at top, #073657, #010c21 70%); box-shadow: inset 0 3px 8px #00091a; }
+.nex-ring strong { text-shadow: 0 2px 3px #001; }
+.nex-health > div:last-child > strong { font-size: 12px; }
+.nex-three { gap: 14px; margin-bottom: 14px; }
+.nex-charts > .nex-panel { height: 272px; padding: 13px 15px; }
+.nex-panel-heading { margin-bottom: 8px; min-height: 24px; }
+.nex-panel-heading h2 { font-size: 14px; font-weight: 700; text-shadow: 0 1px 2px #0009; }
+.nex-chart-filter { top: 12px; right: 13px; padding: 5px 8px; background: linear-gradient(#062343, #021128); box-shadow: inset 0 1px 3px #00bfff25, 0 0 10px #008cff15; border-color: #1271a14d; }
+.nex-chart-filter::before { content: ''; position: absolute; width: 3px; height: 3px; background: #adffff; box-shadow: 0 0 6px 3px #00caff80; left: 1px; top: 0; }
+.nex-chart { height: 215px; }
+.nex-revenue-visual { height: 100%; display: flex; flex-direction: column; }
+.nex-revenue-visual > svg { width: 100%; height: calc(100% - 18px); overflow: visible; }
+.nex-axis-label { fill: #b5cde6; font: 11px 'Segoe UI', Arial, sans-serif; }
+.nex-chart-value { fill: #eefaff; font: 700 12px 'Segoe UI', Arial, sans-serif; }
+.nex-chart-legend { display: flex; justify-content: center; gap: 15px; color: #8eaccb; font-size: 8px; }
+.nex-chart-legend > span, .nex-chart-legend button { display: inline-flex; gap: 5px; align-items: center; }
+.nex-chart-legend button { border: 0; padding: 0; background: transparent; color: #91accd; font-size: 8px; }
+.nex-chart-legend i { width: 8px; height: 8px; display: inline-block; background: #00bfff; box-shadow: 0 0 6px #00bfff88; }
+.nex-chart-legend .nex-projected-key { background: #899bf9; box-shadow: none; height: 2px; }
+.nex-funnel-layout { height: 218px; gap: 10px; }
+.nex-funnel { width: 62%; height: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.nex-funnel-3d { display: block; width: 100%; height: 100%; max-height: 100%; min-height: 0; overflow: visible; filter: drop-shadow(0 6px 6px #000c); }
+.nex-funnel-label { font: 600 13px 'Segoe UI', Arial, sans-serif; fill: #efffff; paint-order: stroke; stroke: #00345433; stroke-width: 1px; }
+.nex-funnel-value { font-size: 12px; }
+.nex-conversion { gap: 12px; }
+.nex-conversion > strong { font-size: 29px; line-height: 1; }
+.nex-conversion > svg { stroke-width: 2; filter: drop-shadow(0 0 7px #00caff80); }
+.nex-map-layout { height: 220px; }
+.nex-map { width: 62%; filter: drop-shadow(0 4px 1px #002247) drop-shadow(0 0 9px #009dff38); }
+.nex-map-legend > button:not(.nex-link) { margin-bottom: 6px; font-size: 10px; padding: 5px 3px; }
+.nex-map-legend > button.active { background: transparent; border-color: transparent; }
+.nex-map-legend > button:hover { background: #00376350; }
+.nex-map-legend i { box-shadow: 0 0 7px 2px #009bff44; }
+.nex-map-legend strong { font-size: 13px; margin-top: 2px; }
+.nex-map-legend small { font-size: 8px; margin-bottom: 5px; }
+.nex-map-legend .nex-link { white-space: normal; font-size: 9px !important; }
+.nex-lists > .nex-panel { height: 171px; padding: 11px 14px; }
+.nex-list-body { height: 113px; }
+.nex-team-row { min-height: 28px; margin: 7px 0; gap: 8px; }
+.nex-team-name small { font-size: 7px; }
+.nex-avatar { width: 26px; height: 26px; border-color: #85cdff80; background: linear-gradient(135deg, #26688f, #0a2746); box-shadow: inset 0 1px 2px #a3e6ff66, 0 3px 4px #0008; }
+.nex-rank:first-child { filter: drop-shadow(0 0 5px #ffc40070); }
+.nex-progress { height: 9px; box-shadow: inset 0 2px 5px #001027; }
+.nex-progress i { background: linear-gradient(#41eaff, #00bcf4); box-shadow: 0 0 8px #00caff80; }
+.nex-executive .nex-action-row { padding: 5px 0; min-height: 33px; font-size: 10px; line-height: 1.3; }
+.nex-status-icon { width: 27px; height: 27px; border-radius: 9px; background: linear-gradient(145deg, #0088bb, #00396a); color: #00eaff; border: 1px solid #009dd666; box-shadow: inset 1px 1px 2px #66eaff55, 0 0 8px #00caff25; }
+.nex-red .nex-status-icon { border-radius: 50%; color: #fff; border-color: #ff637a; background: linear-gradient(135deg, #ff4258, #9d1430); box-shadow: inset 1px 1px 3px #ffbac777, 0 0 11px #ff234c44; }
+.nex-amber .nex-status-icon { border-radius: 50%; color: #ffffb8; border-color: #ffd333; background: linear-gradient(135deg, #ffc300, #ba5300); box-shadow: inset 1px 1px 3px #fffda777, 0 0 11px #ffac0055; }
+.nex-count { background: #fc233e; box-shadow: 0 0 8px #ff234144; font-family: 'Segoe UI', Arial, sans-serif; }
+.nex-link { color: #00caff; font-size: 10px !important; font-weight: 600; }
+.nex-empty { height: 100px; }
+.nex-modules { gap: 12px; padding: 16px 0 8px; border-color: #00baff80; margin-top: 5px; }
+.nex-modules::before { content: ''; pointer-events: none; position: absolute; inset: -1px -20px auto; height: 1px; background: linear-gradient(90deg, transparent, #00bfff, #8bffff, #00bfff, transparent); box-shadow: 0 0 9px 2px #00acff80; }
+.nex-modules::after { content: ''; pointer-events: none; position: absolute; z-index: -1; inset: 60% -20px -15px; background: url('/dashboard/neon-ribbons.svg') left bottom / 100% 150% no-repeat; opacity: .6; }
+.nex-modules-intro { width: 150px; padding-top: 7px; }
+.nex-modules-intro h2 { font-size: 19px; white-space: nowrap; }
+.nex-modules-intro p { font-size: 11px; margin: 7px 0 0; }
+.nex-platform { width: 175px; max-width: 120%; height: 119px; margin-left: -11px; margin-top: 3px; filter: drop-shadow(0 0 14px #007aff50); }
+.nex-module-grid { gap: 11px; }
+.nex-module { min-height: 187px; padding: 14px 8px 12px; background: radial-gradient(ellipse at 45% -8%, color-mix(in srgb, var(--module-color) 47%, transparent), transparent 72%), linear-gradient(145deg, #021632, #010a1c); box-shadow: inset 1px 2px 3px color-mix(in srgb, var(--module-color) 60%, transparent), inset -2px -2px 6px #0008, 0 0 13px color-mix(in srgb, var(--module-color) 17%, transparent), 0 6px 9px #0009; }
+.nex-module.nex-blue { --module-color: #008aff; }
+.nex-module.nex-green { --module-color: #00dbb6; }
+.nex-module.nex-purple { --module-color: #b26bff; }
+.nex-module.nex-amber { --module-color: #ff9d13; }
+.nex-module.nex-cyan { --module-color: #00d9f3; }
+.nex-module-icon { margin-bottom: 7px; filter: none; }
+.nex-module-icon > svg { width: 45px; height: 49px; }
+.nex-module h3 { font-size: 12px; font-weight: 700; }
+.nex-module p { font-size: 10px; margin: 6px 0 11px; line-height: 1.55; }
+.nex-module button { font-size: 10px; padding: 6px 15px; box-shadow: inset 0 1px 2px #7aadff22, 0 2px 4px #0006; background: color-mix(in srgb, var(--module-color) 15%, #132345); }
+.nex-differentials { width: 155px; flex-shrink: 0; padding: 2px 0 0 10px; border-left: 1px solid #12547a80; }
+.nex-differentials h3 { color: #00d5ff; font-size: 13px; margin-bottom: 10px; }
+.nex-differentials p { display: flex; align-items: center; gap: 5px; font-size: 9px; margin: 7px 0; color: #c0d4e9; }
+.nex-differentials p svg { color: #00e89c; filter: drop-shadow(0 0 4px #00e89c88); flex-shrink: 0; }
+.nex-differentials button { display: flex; align-items: center; gap: 7px; padding: 8px 10px; font-size: 10px; font-weight: 600; border: 1px solid #00caff; border-radius: 13px; background: linear-gradient(135deg, #00689488, #00162f); color: #21deff; box-shadow: inset 0 1px 4px #00eaff44, 0 0 11px #00bfff44; }
+.nex-footer { margin-top: 10px; font-size: 8px; }
+.nex-dashboard-shell header.nex-topbar { position: relative; border-bottom-color: #00bfff99; background: linear-gradient(90deg, #010d23ee 25%, #01163099), url('/dashboard/nexos-city-energy.png') 80% 25% / cover; box-shadow: 0 2px 12px #009fff42; }
+.nex-dashboard-shell aside { border-right-color: #008dd199; box-shadow: 2px 0 14px #00bfff22; }
+.nex-dashboard-shell aside nav a { font-family: 'Segoe UI', Arial, sans-serif; }
+@media (min-width: 1600px) {
+  .nex-charts > .nex-panel { height: 300px; }
+  .nex-chart { height: 243px; }
+  .nex-funnel-layout, .nex-map-layout { height: 245px; }
+  .nex-kpi { min-height: 122px; }
+  .nex-kpi h2, .nex-health h2 { font-size: 13px; }
+  .nex-panel-heading h2 { font-size: 16px; }
+  .nex-lists > .nex-panel { height: 183px; }
+  .nex-list-body { height: 125px; }
+  .nex-module { min-height: 204px; }
+  .nex-module h3 { font-size: 14px; }
+  .nex-module p { font-size: 11px; }
+}
+@media (min-width: 1201px) and (max-width: 1500px) {
+  .nex-kpi { gap: 9px; padding: 12px 10px; }
+  .nex-icon { width: 42px; height: 48px; }
+  .nex-icon .nex-sculpted-icon { width: 35px; height: 39px; }
+  .nex-kpi strong { font-size: clamp(16px, 1.45vw, 22px); }
+  .nex-kpi h2 { font-size: 10px; }
+  .nex-kpi small { font-size: 9px; }
+  .nex-health { gap: 8px; }
+  .nex-health .nex-ring { width: 67px; height: 67px; }
+  .nex-differentials { display: none; }
+}
+@media (max-width: 1200px) {
+  .nex-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .nex-kpi { min-height: 100px; }
+  .nex-chart-filter { top: 12px; }
+  .nex-charts .nex-panel-heading { padding-right: 73px; }
+  .nex-chart { padding-top: 0; }
+  .nex-conversion > strong { font-size: 24px; }
+  .nex-funnel-layout { padding-top: 0; }
+  .nex-module { flex: 1 0 140px; }
+  .nex-differentials { display: none; }
+  .nex-modules-intro { width: 140px; }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  .nex-charts .nex-panel-heading { padding-right: 0; }
+  .nex-chart-filter { top: 42px; }
+  .nex-chart, .nex-funnel-layout { padding-top: 17px; }
+  .nex-panel-heading h2 { font-size: 12px; }
+  .nex-lists > .nex-panel { height: 183px; }
+}
+@media (max-width: 900px) {
+  .nex-charts > .nex-panel { height: 295px; }
+  .nex-chart { height: 238px; }
+  .nex-funnel-layout, .nex-map-layout { height: 240px; }
+  .nex-lists > .nex-panel { height: 184px; }
+  .nex-list-body { height: 125px; }
+  .nex-welcome-copy > svg { display: block; width: 32px; }
+  .nex-welcome-copy { gap: 10px; }
+  .nex-modules-intro { width: 140px; }
+  .nex-platform { display: block; }
+}
+@media (max-width: 600px) {
+  .nex-executive { padding: 14px 12px; }
+  .nex-executive::before { height: 310px; background-position: 61% 30%; }
+  .nex-welcome { min-height: 130px; gap: 15px; }
+  .nex-welcome h1 { font-size: 25px; }
+  .nex-welcome p { font-size: 11px; max-width: 235px; }
+  .nex-welcome-copy > svg { display: none; }
+  .nex-kpis { grid-template-columns: 1fr; }
+  .nex-kpi { min-height: 90px; padding: 12px 16px; gap: 16px; }
+  .nex-kpi strong { font-size: 25px; }
+  .nex-kpi h2 { font-size: 12px; }
+  .nex-health { justify-content: flex-start; padding: 12px 17px; }
+  .nex-modules-intro { width: 100%; }
+  .nex-modules-intro h2 { font-size: 21px; }
+  .nex-platform { display: none; }
+  .nex-module { flex: 0 0 162px; min-height: 190px; }
+  .nex-module h3 { font-size: 13px; }
+  .nex-charts .nex-panel-heading { padding-right: 76px; }
+}
+.nex-dashboard-shell {--crm-ink:#eaf4ff;--crm-ink-rgb:234 244 255;--crm-muted:#a6bfd9;--crm-muted-rgb:166 191 217;--crm-surface:#04162c;--crm-surface-rgb:4 22 44;--crm-surface-2:#061b35;--crm-surface-2-rgb:6 27 53;--crm-border:#1c608b66;--crm-accent:#00caff;--crm-accent-rgb:0 202 255;--crm-bg:#010c1f}
+
+/* General overview: 4 charts side-by-side matching reference layout + 4 bottom operational/AI cards. */
+.nex-general-dashboard .nex-general-charts {grid-template-columns:1.12fr 1.04fr 0.88fr 0.96fr;gap:12px}
+.nex-general-dashboard .nex-general-charts > .nex-panel {height:262px;padding:12px 13px}
+.nex-general-dashboard .nex-general-charts .nex-funnel-layout {height:208px;gap:6px}
+.nex-general-dashboard .nex-general-charts .nex-map-layout {height:208px}
+.nex-general-dashboard .nex-general-charts .nex-chart {height:204px}
+.nex-general-dashboard .nex-conversion {min-width:86px;flex:0.85;gap:5px;color:#eaf4ff}
+.nex-general-dashboard .nex-conversion > strong {display:block;font-size:23px!important;color:#fff!important;line-height:1.1}
+.nex-general-dashboard .nex-conversion small {font-size:9.5px;color:#a6bfd9}
+.nex-general-dashboard .nex-conversion-change {font-size:11px;font-weight:600;color:#a6bfd9}
+.nex-general-dashboard .nex-conversion-change[data-direction="up"] {color:#79ed88}
+.nex-general-dashboard .nex-conversion-change[data-direction="down"] {color:#ffaf97}
+.nex-general-dashboard .nex-conversion > .nex-conversion-chart {width:100%;max-width:140px;height:72px;overflow:visible;filter:none;stroke-width:1;align-self:flex-start}
+.nex-general-dashboard .nex-conversion-change {text-shadow:0 0 10px currentColor}
+.nex-general-dashboard .nex-conversion > strong {text-shadow:0 2px 12px #b5dfff22}
+.nex-state-summary {font-size:10px;padding:6px;border:1px solid #1c608b;border-radius:7px;color:#eaf4ff}
+.nex-map g[role="button"] {cursor:pointer;outline:none}
+.nex-map g[role="button"]:focus > circle {stroke:white;stroke-width:2}
+.nex-executive .nex-lists {margin-top:14px}
+.nex-executive .nex-four {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.nex-executive .nex-lists > .nex-panel {height:204px}
+.nex-executive .nex-lists .nex-list-body {height:146px}
+
+/* Header live badge & NEXOS IA CTA */
+.nex-live-badge {display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:10px;border:1px solid #1688bc66;background:#01142be0;box-shadow:inset 0 1px 4px #59dfff1c}
+.nex-live-badge strong {display:block;font-size:11px;font-weight:700;color:#e6f6ff;line-height:1.2}
+.nex-live-badge small {display:block;font-size:9.5px;color:#93b8d9;line-height:1.2}
+.nex-live-dot {width:8px;height:8px;border-radius:50%;background:#1ef39b;box-shadow:0 0 10px #1ef39b;flex-shrink:0}
+.nex-welcome-ai-btn {display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:10px;border:1px solid #9e7bffcc;background:linear-gradient(135deg,#5a35e8,#3b78ff);color:#fff;font-size:12px;font-weight:700;box-shadow:0 0 18px #6d52ff66,inset 0 1px 1px #ffffff55;white-space:nowrap;transition:transform .15s ease,box-shadow .15s ease}
+.nex-welcome-ai-btn:hover {transform:translateY(-1px);box-shadow:0 0 24px #7b64ff99}
+
+/* 4th bottom card: NEXOS Intelligence */
+.nex-panel.nex-intelligence-card {display:flex;flex-direction:column;justify-content:space-between;padding:12px 14px;border-color:#7d6bffaa;background:radial-gradient(ellipse at 92% 18%,#6c3cff4d,transparent 58%),linear-gradient(145deg,#131647f2,#06112bf5);box-shadow:inset 0 1px 2px #b6a6ff3d,0 0 22px #6b4dff2a}
+.nex-intelligence-head {display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.nex-intelligence-head h2 {display:flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:#eef4ff}
+.nex-intelligence-head h2 svg {color:#b89cff}
+.nex-intelligence-head p {margin:2px 0 0;font-size:10px;color:#b2c4ea}
+.nex-intelligence-orb {display:grid;place-items:center;width:36px;height:36px;border-radius:50%;border:1px solid #96b8ff77;background:radial-gradient(circle at 30% 30%,#6ae2ff66,#4e2cff99);color:#e4f4ff;box-shadow:0 0 16px #599bff66;flex-shrink:0}
+.nex-intelligence-list {list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:5px}
+.nex-intelligence-list li {display:flex;align-items:flex-start;gap:6px;font-size:10.5px;line-height:1.3;color:#d8e8ff}
+.nex-intelligence-list li svg {flex-shrink:0;margin-top:2px;color:#25f09c}
+.nex-intelligence-list li svg.warn {color:#ffb830}
+.nex-intelligence-list li svg.tip {color:#8dd7ff}
+.nex-intelligence-cta {display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:7px 10px;border-radius:9px;border:1px solid #8fa8ff99;background:linear-gradient(90deg,#4c38e8,#2c7fff);color:#fff;font-size:11.5px;font-weight:700;box-shadow:0 4px 14px #4552ff55}
+.nex-intelligence-cta:hover {filter:brightness(1.08)}
+.nex-differentials-intelligence {width:215px;flex-shrink:0;min-height:187px}
+
+@media(max-width:1200px){.nex-general-dashboard .nex-general-charts{grid-template-columns:repeat(2,minmax(0,1fr))}.nex-executive .nex-four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.nex-general-dashboard .nex-general-charts{grid-template-columns:1fr}.nex-executive .nex-lists,.nex-executive .nex-four{grid-template-columns:1fr}.nex-live-badge{display:none}}

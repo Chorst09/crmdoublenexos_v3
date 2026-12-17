@@ -1955,24 +1955,37 @@ const InternetFibraCalculator: React.FC<InternetFibraCalculatorProps> = ({ onBac
                         </div>
 
                         {/* Produtos */}
-                        <div>
-                            <h3 className="text-lg font-semibold text-[rgb(var(--crm-ink-rgb)_/_1)] mb-3">Produtos e Serviços</h3>
+                        <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+                            <div className="bg-[#0F2744] text-white px-4 py-2.5 flex items-center justify-between">
+                                <h3 className="text-sm font-bold uppercase tracking-wider">Produtos e Serviços</h3>
+                                <span className="text-xs text-sky-300 font-semibold">
+                                    {(currentProposal.items || currentProposal.products || []).length} item(ns)
+                                </span>
+                            </div>
                             <Table>
                                 <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="text-[rgb(var(--crm-ink-rgb)_/_1)]">Descrição</TableHead>
-                                        <TableHead className="text-[rgb(var(--crm-ink-rgb)_/_1)]">Setup</TableHead>
-                                        <TableHead className="text-[rgb(var(--crm-ink-rgb)_/_1)]">Mensal</TableHead>
+                                    <TableRow className="bg-slate-100 dark:bg-slate-800/70">
+                                        <TableHead className="font-bold text-slate-800 dark:text-slate-100">Descrição</TableHead>
+                                        <TableHead className="font-bold text-slate-800 dark:text-slate-100 text-right">Setup</TableHead>
+                                        <TableHead className="font-bold text-slate-800 dark:text-slate-100 text-right">Mensal</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {(currentProposal.items || currentProposal.products || []).map((product: any, index: number) => (
-                                        <TableRow key={product.id || `product-${index}`}>
-                                            <TableCell>{product.description}</TableCell>
-                                            <TableCell>{formatCurrency(product.setup)}</TableCell>
-                                            <TableCell>{formatCurrency(product.monthly)}</TableCell>
+                                    {(currentProposal.items || currentProposal.products || []).length === 0 ? (
+                                        <TableRow>
+                                            <TableCell colSpan={3} className="text-center text-sm text-slate-500 py-6">
+                                                Nenhum produto/serviço adicionado nesta proposta.
+                                            </TableCell>
                                         </TableRow>
-                                    ))}
+                                    ) : (
+                                        (currentProposal.items || currentProposal.products || []).map((product: any, index: number) => (
+                                            <TableRow key={product.id || `product-${index}`} className="border-b border-slate-200 dark:border-slate-700/60">
+                                                <TableCell className="font-medium">{product.description}</TableCell>
+                                                <TableCell className="text-right font-semibold">{formatCurrency(product.setup)}</TableCell>
+                                                <TableCell className="text-right font-semibold text-emerald-700 dark:text-emerald-400">{formatCurrency(product.monthly)}</TableCell>
+                                            </TableRow>
+                                        ))
+                                    )}
                                 </TableBody>
                             </Table>
                         </div>
@@ -2043,44 +2056,44 @@ const InternetFibraCalculator: React.FC<InternetFibraCalculatorProps> = ({ onBac
                                 </div>
                             )}
 
-                            {/* Resumo de Valores - Layout conforme print */}
-                            <div className="space-y-3 mb-4 p-4 bg-[rgb(var(--crm-surface-rgb)_/_1)] rounded-lg text-[rgb(var(--crm-ink-rgb)_/_1)]">
+                            {/* Resumo de Valores - Layout estruturado */}
+                            <div className="nex-stat-surface space-y-2.5 mb-4 p-5 bg-[rgb(var(--crm-surface-rgb)_/_1)] border border-[var(--crm-border)] rounded-xl text-[rgb(var(--crm-ink-rgb)_/_1)]">
                                 {/* Valor Original do Cliente (se for cliente existente) */}
-                                {(currentProposal.isExistingClient || currentProposal.previousMonthlyFee) && currentProposal.previousMonthlyFee && currentProposal.previousMonthlyFee > 0 && (
+                                {Boolean((currentProposal.isExistingClient || currentProposal.previousMonthlyFee) && currentProposal.previousMonthlyFee && currentProposal.previousMonthlyFee > 0) && (
                                     <>
-                                        <div className="flex justify-between items-center py-3 border-b border-[var(--crm-border)]">
-                                            <span className="text-base flex items-center">
+                                        <div className="flex justify-between items-center py-2.5 border-b border-[var(--crm-border)]">
+                                            <span className="text-sm flex items-center">
                                                 <span className="mr-2">💰</span>
                                                 <strong>Valor Original do Cliente:</strong>
                                             </span>
-                                            <span className="font-bold text-2xl">{formatCurrency(currentProposal.previousMonthlyFee || currentProposal?.metadata?.previousMonthlyFee || 0)}</span>
+                                            <span className="font-bold text-xl" data-stat-value>{formatCurrency(currentProposal.previousMonthlyFee || currentProposal?.metadata?.previousMonthlyFee || 0)}</span>
                                         </div>
                                     </>
                                 )}
                                 
-                                <div className="flex justify-between items-center py-2">
-                                    <span className="text-base"><strong>Valor Original (Mensal):</strong></span>
-                                    <span className="font-bold text-xl">{formatCurrency(currentProposal.baseTotalMonthly || currentProposal.metadata?.baseTotalMonthly || currentProposal.totalMonthly || currentProposal.metadata?.totalMonthly || 0)}</span>
+                                <div className="flex justify-between items-center py-2 border-b border-[var(--crm-border)]/50">
+                                    <span className="text-sm font-semibold">Valor Original (Mensal):</span>
+                                    <span className="font-bold text-lg">{formatCurrency(currentProposal.baseTotalMonthly || currentProposal.metadata?.baseTotalMonthly || currentProposal.totalMonthly || currentProposal.metadata?.totalMonthly || 0)}</span>
                                 </div>
                                 
-                                <div className="flex justify-between items-center py-2">
-                                    <span className="text-base"><strong>Total de Instalação:</strong></span>
-                                    <span className="font-bold text-xl">{formatCurrency(currentProposal.totalSetup || 0)}</span>
+                                <div className="flex justify-between items-center py-2 border-b border-[var(--crm-border)]/50">
+                                    <span className="text-sm font-semibold">Total de Instalação (Setup):</span>
+                                    <span className="font-bold text-lg">{formatCurrency(currentProposal.totalSetup || 0)}</span>
                                 </div>
                                 
-                                <div className="flex justify-between items-center py-2">
-                                    <span className="text-base"><strong>Total Mensal (com desconto):</strong></span>
-                                    <span className="font-bold text-xl">{formatCurrency(currentProposal.totalMonthly || 0)}</span>
+                                <div className="flex justify-between items-center pt-2">
+                                    <span className="text-base font-bold text-emerald-400">Total Mensal {(currentProposal.applySalespersonDiscount || currentProposal.appliedDirectorDiscountPercentage) ? '(com desconto)' : ''}:</span>
+                                    <span className="font-black text-2xl text-emerald-400">{formatCurrency(currentProposal.totalMonthly || 0)}</span>
                                 </div>
 
                                 {/* Diferença de Valor (se for cliente existente) */}
-                                {(currentProposal.isExistingClient || currentProposal.previousMonthlyFee) && currentProposal.previousMonthlyFee && currentProposal.previousMonthlyFee > 0 && (
+                                {Boolean((currentProposal.isExistingClient || currentProposal.previousMonthlyFee) && currentProposal.previousMonthlyFee && currentProposal.previousMonthlyFee > 0) && (
                                     <>
-                                        <div className={`mt-4 p-4 rounded-lg border-2 ${
+                                        <div className={"nex-stat-surface " + (`mt-4 p-4 rounded-lg border-2 ${
                                             (currentProposal.totalMonthly || 0) - currentProposal.previousMonthlyFee >= 0
                                                 ? "bg-red-50/30 dark:bg-red-900/30 border-red-500"
                                                 : "bg-green-50/30 dark:bg-green-900/30 border-green-500"
-                                        }`}>
+                                        }`)}>
                                             <div className="flex justify-between items-center">
                                                 <span className="text-base flex items-center">
                                                     <span className="mr-2">📊</span>
@@ -2090,7 +2103,7 @@ const InternetFibraCalculator: React.FC<InternetFibraCalculatorProps> = ({ onBac
                                                     (currentProposal.totalMonthly || 0) - currentProposal.previousMonthlyFee >= 0
                                                         ? "text-red-700 dark:text-red-400"
                                                         : "text-green-700 dark:text-green-400"
-                                                }`}>
+                                                }`} data-stat-value>
                                                     {(currentProposal.totalMonthly || 0) - currentProposal.previousMonthlyFee >= 0 ? '+' : ''}
                                                     {formatCurrency((currentProposal.totalMonthly || 0) - currentProposal.previousMonthlyFee)}
                                                 </span>

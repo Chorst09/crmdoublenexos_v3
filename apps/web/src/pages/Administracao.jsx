@@ -1,4 +1,5 @@
 import DriveBackup from '../components/DriveBackup';
+import LocalBackupRestore from '../components/LocalBackupRestore';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import ModernTable from '../components/ModernTable';
@@ -170,6 +171,7 @@ const SETTINGS_TABS = [
   { id: 'avisos', label: 'Avisos', icon: '🔔' },
   { id: 'seguranca', label: 'Segurança', icon: '🔒' },
   { id: 'backup', label: 'Backup', icon: '💾' },
+  { id: 'restaurar_backup', label: 'Restaurar Backup', icon: '♻️', adminOnly: true },
   { id: 'usuarios_acessos', label: 'Usuários e Acessos', icon: '👥' },
   { id: 'gestao_empresas', label: 'Gestão de Empresas', icon: '🏛️', masterOnly: true, adminRouteOnly: true },
   { id: 'licenciamento', label: 'Administração de Licenças', icon: '🛡️', masterOnly: true, adminRouteOnly: true }
@@ -444,6 +446,7 @@ export default function Administracao() {
   const [savingSecurity, setSavingSecurity] = useState(false);
   const [backupLoading, setBackupLoading] = useState(false);
   const [restoreLoading, setRestoreLoading] = useState(false);
+  const [routineRestoring, setRoutineRestoring] = useState(''); // filename sendo restaurado
   const [backupResult, setBackupResult] = useState('');
   const [backupModulesSummary, setBackupModulesSummary] = useState(null);
   const [restoreModulesSummary, setRestoreModulesSummary] = useState(null);
@@ -1174,6 +1177,30 @@ export default function Administracao() {
       setRoutineLoading(false);
     }
   }, []);
+
+  const handleRoutineRestore = useCallback(async (filename) => {
+    if (!window.confirm(`⚠️ ATENÇÃO\n\nIsso vai substituir TODOS os dados atuais pelo backup:\n\n${filename}\n\nUm backup de segurança será criado automaticamente antes.\n\nConfirma a restauração?`)) return;
+    if (!window.confirm(`Tem certeza? Esta ação não pode ser desfeita.\n\nO sistema será reiniciado após a restauração.`)) return;
+    try {
+      setRoutineRestoring(filename);
+      const res = await fetch(buildApiUrl('/admin/backup/routine-restore'), {
+        method: 'POST',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json', 'x-restore-confirmation': 'RESTAURAR_DUMP' },
+        body: JSON.stringify({ filename })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        alert(`✅ ${data.message || 'Backup restaurado com sucesso!'}\n\nBackup de segurança criado: ${data.safetyBackup || 'N/A'}\n\nO sistema será reiniciado em instantes.`);
+        await fetchRoutineStatus();
+      } else {
+        alert(`❌ Erro ao restaurar: ${data.error || 'Falha desconhecida.'}`);
+      }
+    } catch (e) {
+      alert(`❌ Erro de conexão: ${e.message}`);
+    } finally {
+      setRoutineRestoring('');
+    }
+  }, [fetchRoutineStatus]);
 
   useEffect(() => {
     if (activeTab === 'backup') {
@@ -2723,12 +2750,12 @@ export default function Administracao() {
                   <div className="flex items-center gap-2 text-[rgb(var(--crm-ink-rgb)_/_1)]">
                     <span className="font-semibold text-[rgb(var(--crm-muted-rgb)_/_1)]">🌐 Domínio Produção:</span>
                     <a
-                      href="http://double.chorstconsult.com.br"
+                      href={routineStatus?.domain ? `https://${routineStatus.domain.replace(/^https?:\/\//, '')}` : 'https://double.chorstconsult.com.br'}
                       target="_blank"
                       rel="noreferrer"
                       className="text-cyan-700 dark:text-cyan-400 underline font-mono hover:text-cyan-700 dark:hover:text-cyan-300"
                     >
-                      http://double.chorstconsult.com.br
+                      {routineStatus?.domain || 'double.chorstconsult.com.br'}
                     </a>
                   </div>
                   <div className="flex items-center gap-2 text-[rgb(var(--crm-ink-rgb)_/_1)] font-mono text-[11px]">
@@ -2761,7 +2788,7 @@ export default function Administracao() {
                           <th className="px-4 py-3">Tamanho</th>
                           <th className="px-4 py-3">Data / Hora de Geração</th>
                           <th className="px-4 py-3">Formato</th>
-                          <th className="px-4 py-3 text-right">Integridade</th>
+                          <th className="px-4 py-3 text-right">Ação</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--crm-border)]">
@@ -2782,9 +2809,14 @@ export default function Administracao() {
                               </span>
                             </td>
                             <td className="px-4 py-3 text-right">
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[rgb(var(--crm-surface-rgb)_/_1)] text-[rgb(var(--crm-ink-rgb)_/_1)] border border-[var(--crm-border)]">
-                                Não verificada nesta consulta
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRoutineRestore(file.name)}
+                                disabled={!!routineRestoring}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                              >
+                                {routineRestoring === file.name ? '⏳ Restaurando...' : '♻️ Restaurar'}
+                              </button>
                             </td>
                           </tr>
                         ))}
@@ -2962,6 +2994,8 @@ export default function Administracao() {
           )}
         </div>
       )}
+
+      {activeTab === 'restaurar_backup' && <LocalBackupRestore />}
 
       {activeTab === 'usuarios_acessos' && (
         <ModernTable
@@ -3518,10 +3552,10 @@ export default function Administracao() {
                 {licensingPlans.map((plan) => (
                   <div
                     key={plan.id}
-                    className="rounded-xl border border-[var(--crm-border)] dark:border-blue-500/20 p-4 bg-[rgb(var(--crm-surface-rgb)_/_0.4)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_0.35)]"
+                    className="nex-stat-surface rounded-xl border border-[var(--crm-border)] dark:border-blue-500/20 p-4 bg-[rgb(var(--crm-surface-rgb)_/_0.4)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_0.35)]"
                   >
                     <div className="text-sm font-semibold text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)]">{plan.name}</div>
-                    <div className="text-2xl font-bold text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)] mt-1">
+                    <div className="text-2xl font-bold text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)] mt-1" data-stat-value>
                       {Number(plan.price || 0).toLocaleString('pt-BR', {
                         style: 'currency',
                         currency: plan.currency || 'BRL'

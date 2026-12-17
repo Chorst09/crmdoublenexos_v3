@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Filter, AlertCircle, Calendar, DollarSign, MapPin, Building2, ExternalLink, X, FileText, Download, Briefcase, CheckCircle2, Clock, AlertTriangle, ShieldCheck, ArrowUpDown, RefreshCw, Layers, Settings } from 'lucide-react';
+import { Search, Filter, AlertCircle, Calendar, DollarSign, MapPin, Building2, ExternalLink, X, FileText, Download, Briefcase, CheckCircle2, Clock, AlertTriangle, ShieldCheck, ArrowUpDown, RefreshCw, Layers, Settings, LayoutGrid, List } from 'lucide-react';
 import { Licitacao } from './types';
 import { isITNotice, matchesProductQuery, getInterestMatches, normalizeITText } from '../../../../api/lib/itNoticeFilter.mjs';
 import { useITProductPreferences } from './itProductPreferences';
@@ -70,6 +70,7 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
   
   const [selectedLicitacao, setSelectedLicitacao] = useState<Licitacao | null>(null);
   const [managedIds, setManagedIds] = useState<Set<string>>(new Set());
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [addingId, setAddingId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
 
@@ -374,23 +375,35 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
   };
 
   return (
-    <div className="flex flex-col h-full bg-[rgb(var(--crm-surface-2-rgb)_/_1)] transition-colors duration-200">
-      <header className="px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-3 sm:pb-4 bg-[rgb(var(--crm-surface-2-rgb)_/_1)] border-b border-[var(--crm-border)]">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[rgb(var(--crm-ink-rgb)_/_1)] tracking-tight">Buscar Editais</h1>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50/80 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-            <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-            Multi-Fontes Integradas
-          </span>
-        </div>
-        <p className="text-xs sm:text-sm text-[rgb(var(--crm-ink-rgb)_/_1)] mt-2 max-w-5xl leading-relaxed">
-          Busca nas fontes ativas de PNCP, Compras.gov.br, SIASG, DOU, atas, contratações diretas e portais de transparência.
-        </p>
-      </header>
+    <div className="flex flex-col h-full bg-transparent transition-colors duration-200 font-sans">
+      <div className="p-3 sm:p-5 lg:p-6 flex-1 overflow-y-auto custom-scrollbar space-y-5">
+        <header className="nex-b2g-hero px-5 py-4 sm:px-6 sm:py-5">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="font-sans text-xl sm:text-2xl font-extrabold text-white tracking-tight">Buscar Editais</h1>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-200 border border-cyan-400/40 shadow-[0_0_16px_rgba(34,211,238,0.22)]">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                  Multi-Fontes Integradas · GovFlow B2G
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-300 mt-1.5 max-w-3xl leading-relaxed">
+                Busca unificada nas fontes oficiais de PNCP, Compras.gov.br, SIASG, DOU, atas SRP, contratações 14.133 e portais de transparência.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onNavigateToPipeline}
+              className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/35 bg-slate-950/60 px-3.5 py-2 text-xs font-semibold text-cyan-200 hover:border-cyan-300 hover:bg-cyan-500/15 transition-all cursor-pointer"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              Fontes ({fontesAtivas.size}/{SOURCES_CATALOG.length})
+            </button>
+          </div>
+        </header>
 
-      <div className="p-3 sm:p-6 lg:p-8 flex-1 overflow-y-auto custom-scrollbar">
         {/* FONTES ATIVAS — resumo + link para configurações */}
-        <div className="bg-[rgb(var(--crm-surface-2-rgb)_/_0.9)] border border-[var(--crm-border)] rounded-2xl px-4 py-3 mb-6 shadow-lg flex items-center justify-between gap-4 flex-wrap">
+        <div className="nex-b2g-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3 flex-wrap">
             <div className="flex items-center gap-1.5">
               <Layers className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />
@@ -441,7 +454,7 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
                 type="text"
                 placeholder="Digite o produto de TI: notebook, firewall, Microsoft 365…"
                 aria-label="Produto de TI"
-                className="block w-full pl-10 pr-3 py-3 border border-[var(--crm-border)] rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-transparent bg-[rgb(var(--crm-surface-2-rgb)_/_1)] shadow-sm text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)] placeholder-[rgb(var(--crm-muted-rgb)_/_1)] dark:placeholder-[rgb(var(--crm-muted-rgb)_/_1)]"
+                className="nex-b2g-input block w-full pl-10 pr-3 py-3 rounded-xl shadow-sm outline-none"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); fetchLicitacoes(searchTerm); } }}
@@ -453,7 +466,7 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
               placeholder="Cidade (ex: Curitiba)..."
               aria-label="Cidade"
               list="b2g-city-options"
-              className="border border-[var(--crm-border)] rounded-lg px-4 py-3 bg-[rgb(var(--crm-surface-2-rgb)_/_1)] text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)] shadow-sm focus:ring-2 focus:ring-cyan-500 outline-none w-full md:w-48 placeholder-[rgb(var(--crm-muted-rgb)_/_1)] dark:placeholder-[rgb(var(--crm-muted-rgb)_/_1)]"
+              className="nex-b2g-input rounded-xl px-4 py-3 shadow-sm outline-none w-full md:w-48"
               value={selectedCity}
               onChange={(e) => setSelectedCity(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); fetchLicitacoes(); } }}
@@ -464,7 +477,7 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
 
             <select
               aria-label="Estado"
-              className="border border-[var(--crm-border)] rounded-lg px-4 py-3 bg-[rgb(var(--crm-surface-2-rgb)_/_1)] text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)] shadow-sm focus:ring-2 focus:ring-cyan-500 outline-none w-full md:w-48"
+              className="nex-b2g-input rounded-xl px-4 py-3 shadow-sm outline-none w-full md:w-48"
               value={selectedUf}
               onChange={(e) => {
                 const uf = e.target.value;
@@ -527,7 +540,7 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
             <button
               onClick={() => fetchLicitacoes(searchTerm)}
               disabled={loading}
-              className="px-4 py-2 bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-500 hover:to-cyan-500 text-white text-xs sm:text-sm font-semibold rounded-lg transition-all shadow-sm shadow-[#00171d] disabled:opacity-50 cursor-pointer"
+              className="px-5 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs sm:text-sm font-bold rounded-xl transition-all shadow-[0_0_20px_rgba(6,182,212,0.3)] disabled:opacity-50 cursor-pointer"
             >
               Buscar editais
             </button>
@@ -551,7 +564,7 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
           {periodWarning && <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{periodWarning}</p>}
 
           {statusFontes.length > 0 && !loading && (
-        <div className="rounded-xl border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)_/_1)] p-4 space-y-3">
+        <div className="nex-b2g-glass-card rounded-2xl p-4 space-y-3">
           <h3 className="text-sm font-semibold text-[rgb(var(--crm-ink-rgb)_/_1)]">Fontes consultadas ({statusFontes.length})</h3>
           <div className="flex flex-wrap gap-2">
             {statusFontes.map((status) => (
@@ -583,7 +596,7 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
       )}
 
       {/* Painel da Regra de Validade Temporal (Filtro por Data de Abertura) */}
-          <div className="bg-[rgb(var(--crm-surface-rgb)_/_0.8)] dark:bg-[rgb(var(--crm-surface-2-rgb)_/_0.8)] border border-[var(--crm-border)] dark:border-[var(--crm-border)] rounded-xl p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="nex-b2g-glass-card rounded-2xl p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <div className={cn(
                 "p-1.5 rounded-lg",
@@ -692,9 +705,43 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
             )}
           </div>
         ) : (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4 mt-2">
+            {/* KPIs Executivos da Busca */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="nex-b2g-kpi">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300/80">Editais Encontrados</span>
+                <div className="mt-1 text-xl font-extrabold text-white tabular-nums">{sortedLicitacoes.length}</div>
+              </div>
+              <div className="nex-b2g-kpi">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300/80">Volume Estimado</span>
+                <div className="mt-1 text-xl font-extrabold text-emerald-300 tabular-nums">
+                  {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(
+                    sortedLicitacoes.reduce((acc, lic) => acc + (Number((lic as any).valor ?? lic.valor_estimado ?? lic.valorTotalEstimado ?? 0) || 0), 0)
+                  )}
+                </div>
+              </div>
+              <div className="nex-b2g-kpi">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300/80">Encerram em Breve</span>
+                <div className="mt-1 text-xl font-extrabold text-amber-300 tabular-nums">
+                  {sortedLicitacoes.filter(lic => {
+                    const st = getAberturaStatus(lic).type;
+                    return st === 'imminent' || st === 'soon';
+                  }).length}
+                </div>
+              </div>
+              <div className="nex-b2g-kpi">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-violet-300/80">Já Gerenciadas</span>
+                <div className="mt-1 text-xl font-extrabold text-violet-300 tabular-nums">
+                  {sortedLicitacoes.filter(lic => {
+                    const id = getLicId(lic);
+                    return Boolean(id && managedIds.has(id));
+                  }).length}
+                </div>
+              </div>
+            </div>
+
             {/* Barra de Status e Ordenação dos Resultados */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[rgb(var(--crm-surface-2-rgb)_/_1)] px-5 py-3.5 rounded-xl border border-[var(--crm-border)] shadow-sm">
+            <div className="nex-b2g-glass-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 rounded-2xl">
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -714,13 +761,37 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
                 )}
               </div>
 
-              <div className="flex items-center gap-2 self-end sm:self-auto">
+              <div className="flex items-center gap-2 self-end sm:self-auto flex-wrap">
+                <div className="inline-flex items-center rounded-lg border border-cyan-500/25 bg-slate-900/80 p-0.5 mr-1">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('list')}
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors",
+                      viewMode === 'list' ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+                    )}
+                    title="Visualização em lista"
+                  >
+                    <List className="w-3.5 h-3.5" /> Lista
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('grid')}
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors",
+                      viewMode === 'grid' ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+                    )}
+                    title="Visualização em grade (2 colunas)"
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" /> Grade
+                  </button>
+                </div>
                 <ArrowUpDown className="w-3.5 h-3.5 text-[rgb(var(--crm-muted-rgb)_/_1)]" />
                 <span className="text-xs font-medium text-[rgb(var(--crm-muted-rgb)_/_1)]">Ordenar por:</span>
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as any)}
-                  className="text-xs font-semibold bg-[rgb(var(--crm-surface-rgb)_/_1)] dark:bg-[rgb(var(--crm-surface-rgb)_/_1)] border border-[var(--crm-border)] dark:border-[var(--crm-border)] rounded-lg px-2.5 py-1.5 text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)] focus:ring-1 focus:ring-blue-600 outline-none cursor-pointer"
+                  className="text-xs font-semibold bg-slate-900/85 border border-cyan-500/25 rounded-lg px-2.5 py-1.5 text-slate-100 focus:ring-1 focus:ring-cyan-400 outline-none cursor-pointer"
                 >
                   <option value="recente">Mais Recentes</option>
                   <option value="abertura_proxima">Abertura Mais Próxima</option>
@@ -730,7 +801,7 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
               </div>
             </div>
 
-            <div className="grid gap-4">
+            <div className={cn("grid gap-4", viewMode === 'grid' ? "grid-cols-1 xl:grid-cols-2" : "grid-cols-1")}>
               {sortedLicitacoes.map((lic, i) => {
                 const interestMatches = productPreferences.enabled ? getInterestMatches(lic, productPreferences.products) : [];
                 const aberturaStatus = getAberturaStatus(lic);
@@ -738,7 +809,7 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
                 const isCardManaged = Boolean(licId && managedIds.has(licId));
                 const isCardAdding = addingId === licId;
                 return (
-                  <div key={lic.numeroControlePNCP || lic.id || `lic-${i}`} className="bg-[rgb(var(--crm-surface-2-rgb)_/_1)] rounded-xl border border-[var(--crm-border)] p-4 sm:p-6 shadow-sm hover:shadow-md transition-shadow group">
+                  <div key={lic.numeroControlePNCP || lic.id || `lic-${i}`} className="nex-edital-card rounded-2xl p-4 sm:p-5 group flex flex-col justify-between">
                   <div className="flex flex-col sm:flex-row justify-between items-start gap-4 mb-4">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-2 flex-wrap">
@@ -782,9 +853,9 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
                         <p className="mt-2 text-xs text-cyan-700 dark:text-cyan-300">Produtos de interesse: {interestMatches.slice(0, 4).join(', ')}</p>
                       )}
                     </div>
-                    <div className="text-left sm:text-right flex-shrink-0 sm:ml-4">
-                      <p className="text-xs sm:text-sm font-medium text-[rgb(var(--crm-muted-rgb)_/_1)] mb-1">Valor Estimado</p>
-                      <p className="text-lg sm:text-xl font-bold text-emerald-600 dark:text-emerald-400">
+                    <div className="nex-edital-value-box rounded-xl px-3.5 py-2 text-left sm:text-right flex-shrink-0 sm:ml-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300/80 mb-0.5">Valor Estimado</p>
+                      <p className="text-lg sm:text-xl font-extrabold tabular-nums text-emerald-300">
                         {formatNoticeValue(lic)}
                       </p>
                     </div>

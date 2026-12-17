@@ -1,3 +1,5 @@
+import useDashboardSync from '../hooks/useDashboardSync';
+import { activityRoute } from '../utils/dashboardFlow.mjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -78,9 +80,8 @@ ChartJS.register(
   Legend
 );
 
-import AnimatedStats from '../components/AnimatedStats';
-import B2GFunnelStrategic from '../components/B2GFunnelStrategic';
 import DashboardKPICard from '../components/DashboardKPICard';
+import B2GFunnelStrategic from '../components/B2GFunnelStrategic';
 import DashboardAdvancedChart from '../components/DashboardAdvancedChart';
 import TemperatureGauge from '../components/TemperatureGauge';
 import Modal from '../components/Modal';
@@ -1435,6 +1436,8 @@ export default function B2GEditais() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [supportLoading, setSupportLoading] = useState(true);
+  const [dashboardSourceErrors,setDashboardSourceErrors] = useState({});
+  const setDashboardSourceError = (source,failed) => setDashboardSourceErrors(previous=>({...previous,[source]:failed}));
   const [saving, setSaving] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', message: '' });
@@ -2260,7 +2263,7 @@ export default function B2GEditais() {
       const monthlyPart = item.__monthlyValue || (projectType === 'MONTHLY' ? (value / item.__contractMonths) : value);
 
       pipelineValue += value;
-      projectedValue += value * (probability / 100);
+      if(!['GANHO','PERDIDO','NO_GO'].includes(columnId))projectedValue += value * (probability / 100);
 
       if (projectType === 'MONTHLY') {
         monthlyValue += monthlyPart;
@@ -2285,11 +2288,11 @@ export default function B2GEditais() {
     });
 
     const totalCount = dashboardFilteredOpportunities.length;
-    const fallbackMonthlyValue = monthlyValue > 0 ? monthlyValue : wonValue;
+
 
     return {
       pipelineValue,
-      monthlyValue: fallbackMonthlyValue,
+      monthlyValue,
       punctualValue: Math.max(punctualValue, 0),
       projectedValue,
       openValue,
@@ -2559,9 +2562,9 @@ export default function B2GEditais() {
     }) || null;
   }, [openActivities]);
 
-  const loadNotices = async ({ preserveSelection = true } = {}) => {
+  const loadNotices = async ({ preserveSelection = true, silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await fetch(buildApiUrl('/b2g/editais'), { headers: getAuthHeaders() });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
@@ -2582,7 +2585,7 @@ export default function B2GEditais() {
       console.error('Erro ao carregar editais B2G:', error);
       setFeedback({ type: 'error', message: 'Não foi possível carregar os editais B2G.' });
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -2600,24 +2603,29 @@ export default function B2GEditais() {
       const data = await response.json().catch(() => []);
       const rows = Array.isArray(data) ? data : [];
       if (requestId === b2gOpportunityRequestRef.current) {
+        setDashboardSourceError('Oportunidades',false);
         setOpportunities(
           rows.filter((item) => isOpportunityInClientType(item, 'B2G', item?.company || null))
         );
       }
     } catch (error) {
       console.error('Erro ao sincronizar oportunidades B2G:', error);
+      if(requestId===b2gOpportunityRequestRef.current)setDashboardSourceError('Oportunidades',true);
     }
   };
 
-  const loadSupportData = async () => {
+  const loadSupportData = async (silent = false) => {
     try {
-      setSupportLoading(true);
+      if (silent !== true) setSupportLoading(true);
+      setDashboardSourceError('Dados complementares',false);
       const [companiesRes, , activitiesRes] = await Promise.all([
         fetch(buildApiUrl('/companies?clientType=B2G'), { headers: getAuthHeaders() }),
         refreshB2GOpportunities(),
         fetch(buildApiUrl('/activities-simple?clientType=B2G'), { headers: getAuthHeaders() })
       ]);
 
+      setDashboardSourceError('Órgãos',!companiesRes.ok);
+      setDashboardSourceError('Agenda',!activitiesRes.ok);
       if (companiesRes.ok) {
         const companiesData = await companiesRes.json().catch(() => []);
         const companiesRows = Array.isArray(companiesData) ? companiesData : [];
@@ -2634,10 +2642,11 @@ export default function B2GEditais() {
       }
     } catch (error) {
       console.error('Erro ao carregar dados complementares B2G:', error);
+      setDashboardSourceError('Dados complementares',true);
       setLeads([]);
       setActivities([]);
     } finally {
-      setSupportLoading(false);
+      if (silent !== true) setSupportLoading(false);
     }
   };
 
@@ -2961,25 +2970,7 @@ export default function B2GEditais() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (activeTab !== 'dashboard') return undefined;
-
-    const syncWhenVisible = () => {
-      if (document.visibilityState === 'visible') refreshB2GOpportunities();
-    };
-
-    refreshB2GOpportunities();
-    const intervalId = window.setInterval(refreshB2GOpportunities, 30000);
-    window.addEventListener('focus', refreshB2GOpportunities);
-    document.addEventListener('visibilitychange', syncWhenVisible);
-
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener('focus', refreshB2GOpportunities);
-      document.removeEventListener('visibilitychange', syncWhenVisible);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
+  useDashboardSync(() => Promise.all([loadSupportData(true),loadNotices({preserveSelection:true,silent:true})]), {enabled:activeTab === 'dashboard'});
 
   useEffect(() => {
     if (activeTab !== 'dashboard' && activeTab !== 'oportunidades') return undefined;
@@ -4671,7 +4662,7 @@ export default function B2GEditais() {
                   </select>
                   <button
                     type="button"
-                    onClick={() => { loadNotices({ preserveSelection: true }); loadSupportData(); }}
+                    onClick={() => { window.dispatchEvent(new Event('nexos-refresh-modules')); loadNotices({ preserveSelection: true }); loadSupportData(); }}
                     className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#7ab8ff66] bg-[rgb(var(--crm-surface-2-rgb)_/_0.95)] text-[rgb(var(--crm-ink-rgb)_/_1)] transition-colors hover:bg-[rgb(var(--crm-surface-rgb)_/_1)]"
                     title="Atualizar dados do dashboard"
                   >
@@ -4683,7 +4674,7 @@ export default function B2GEditais() {
 
             <div className="space-y-3">
               <div
-                className="rounded-xl border border-[#7ec3ff45] p-3"
+                className="nex-stat-surface rounded-xl border border-[#7ec3ff45] p-3"
                 style={{
                   background:
                     "linear-gradient(150deg, rgba(27,72,123,0.82) 0%, rgb(var(--crm-surface-rgb) / 0.9) 72%, rgb(var(--crm-surface-2-rgb) / 0.98) 100%)"
@@ -4692,7 +4683,7 @@ export default function B2GEditais() {
                 <div className="text-xs uppercase tracking-[0.12em] text-[#8bb3d7]">
                   Pipeline
                 </div>
-                <div className="mt-1.5 break-words text-xl font-black leading-none text-[#8fd2ff] sm:text-2xl">
+                <div className="mt-1.5 break-words text-xl font-black leading-none text-[#8fd2ff] sm:text-2xl" data-stat-value>
                   {formatCurrency(dashboardTotals.pipelineValue)}
                 </div>
                 <div className="mt-2 flex items-center justify-between text-[10px] sm:text-xs">
@@ -4706,7 +4697,7 @@ export default function B2GEditais() {
               </div>
 
               <div
-                className="rounded-xl border border-[#7ec3ff45] p-3"
+                className="nex-stat-surface rounded-xl border border-[#7ec3ff45] p-3"
                 style={{
                   background:
                     "linear-gradient(150deg, rgb(var(--crm-surface-rgb) / 0.8) 0%, rgb(var(--crm-surface-rgb) / 0.92) 76%, rgb(var(--crm-surface-2-rgb) / 0.98) 100%)"
@@ -4715,7 +4706,7 @@ export default function B2GEditais() {
                 <div className="text-xs uppercase tracking-[0.12em] text-[#9bb8d7]">
                   Vitória
                 </div>
-                <div className="mt-1.5 text-xl font-black leading-none text-[#84de9f] sm:text-2xl">
+                <div className="mt-1.5 text-xl font-black leading-none text-[#84de9f] sm:text-2xl" data-stat-value>
                   {dashboardTotals.winRate.toFixed(1)}%
                 </div>
               </div>
@@ -5475,9 +5466,11 @@ export default function B2GEditais() {
       { value: 75, label: 'Ciano / Quente', color: palette[5] },
       { value: 100, label: dashboardPhaseFilter === 'GANHO' ? 'Ganho' : 'Fechado', color: dashboardPhaseFilter === 'GANHO' ? '#22c55e' : palette[9] }
     ];
-    const monthTotals = monthlyProjectData.months.map((_, monthIndex) => (
-      monthlyProjectData.datasets.reduce((sum, dataset) => sum + Number(dataset.data?.[monthIndex] || 0), 0)
-    ));
+    const monthlyEntries = monthlyProjectData.months.map(month=>{
+      const rows=dashboardFilteredOpportunities.filter(item=>String(item.createdAt || '').slice(0,7)===month);
+      return {total:rows.reduce((sum,item)=>sum+item.__value,0),weighted:rows.filter(item=>!['GANHO','PERDIDO','NO_GO'].includes(item.__columnId)).reduce((sum,item)=>sum+item.__value*item.__probability/100,0)};
+    });
+    const monthTotals = monthlyEntries.map(item=>item.total);
     const monthLabels = monthlyProjectData.months.map((month) => {
       const [year, monthNumber] = month.split('-').map(Number);
       return new Date(year, monthNumber - 1, 1).toLocaleDateString('pt-BR', { month: 'short' });
@@ -5490,12 +5483,14 @@ export default function B2GEditais() {
     }));
     const openingAlerts = opportunityOpeningAlerts.slice(0, 4).map((item) => ({
       id: item.opportunityId || item.id,
+      route: `/b2g-oportunidades?opportunityId=${encodeURIComponent(item.opportunityId || item.id)}&mode=view`,
       title: item.title || item.projectName || 'Oportunidade com abertura próxima',
       detail: `${item.company?.name || 'Órgão não informado'} • abertura ${formatDateFlexible(item.openingDate)}`,
       tone: item.alertType === 'TODAY' ? 'red' : item.alertType === 'TOMORROW' ? 'yellow' : 'blue'
     }));
     const activityAlert = dashboardCriticalActivity ? [{
       id: dashboardCriticalActivity.id || 'critical-activity',
+      route: activityRoute(dashboardCriticalActivity),
       title: dashboardCriticalActivity.subject || 'Atividade com SLA crítico',
       detail: `Vencimento ${formatDateFlexible(dashboardCriticalActivity.dueDate)}`,
       tone: 'blue'
@@ -5571,13 +5566,26 @@ export default function B2GEditais() {
       return { modalityRows, organizationRows, stageRows, deadlineBuckets, criticalRows };
     })();
 
+    const executiveRanking = Object.values(dashboardFilteredOpportunities.reduce((group,item)=>{
+      const key=item.owner?.id || item.ownerId || 'unassigned';
+      if(!group[key]) group[key]={id:key,name:item.owner?.name || 'Sem responsável',total:0,won:0,pipeline:0};
+      group[key].total+=1;
+      if(item.__columnId==='GANHO') group[key].won+=1;
+      if(!['GANHO','PERDIDO','NO_GO'].includes(item.__columnId)) group[key].pipeline+=item.__value;
+      return group;
+    },{})).sort((a,b)=>b.pipeline-a.pipeline || b.total-a.total);
+
     return (
       <div
         ref={dashboardPresentationRef}
         className={dashboardPresentationMode ? "h-screen overflow-y-auto overflow-x-hidden bg-[rgb(var(--crm-surface-2-rgb)_/_1)] p-2 pb-24" : ''}
       >
+        {Object.values(dashboardSourceErrors).some(Boolean) && <p className="nex-warning" role="alert">Dados indisponíveis: {Object.entries(dashboardSourceErrors).filter(([,failed])=>failed).map(([label])=>label).join(', ')}. Atualize para tentar novamente.</p>}
         <PipelineDashboardModel
           title="Dashboard Estratégico B2G"
+          market="B2G"
+          ranking={executiveRanking}
+          mapRecords={dashboardFilteredOpportunities}
           subtitle="Performance comercial e pipeline de governo"
           controls={(
             <>
@@ -5601,7 +5609,7 @@ export default function B2GEditais() {
                 <AlertTriangle className="h-4 w-4" />
                 {opportunityOpeningAlerts.length > 0 ? opportunityOpeningAlerts.length : ''}
               </button>
-              <button type="button" onClick={() => { loadNotices({ preserveSelection: true }); loadSupportData(); }} title="Atualizar dados" aria-label="Atualizar dados"><RefreshCcw className="h-4 w-4" /></button>
+              <button type="button" onClick={() => { window.dispatchEvent(new Event('nexos-refresh-modules')); loadNotices({ preserveSelection: true }); loadSupportData(); }} title="Atualizar dados" aria-label="Atualizar dados"><RefreshCcw className="h-4 w-4" /></button>
               <button type="button" onClick={handleDashboardFullscreen} title="Apresentação" aria-label="Abrir apresentação"><Maximize2 className="h-4 w-4" /></button>
             </>
           )}
@@ -5632,12 +5640,12 @@ export default function B2GEditais() {
             targetPercent: 85
           }}
           trendChart={{
-            title: 'Tendência Mensal',
-            subtitle: 'Valor mensal e projeção ponderada',
+            title: 'Entradas por Mês',
+            subtitle: 'Valor contratado e projeção individual das oportunidades filtradas',
             labels: monthLabels,
             datasets: [
               { label: 'Pipeline', data: monthTotals, color: '#ff7a00', fill: true, fillColor: 'rgba(255, 122, 0, 0.20)' },
-              { label: 'Projeção', data: monthTotals.map((value) => value * (dashboardForecastScore / 100)), color: '#22c55e', fill: false }
+              { label: 'Projeção', data: monthlyEntries.map(item=>item.weighted), color: '#22c55e', fill: false }
             ]
           }}
           table={{
@@ -5916,7 +5924,7 @@ export default function B2GEditais() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className={activeTab === 'dashboard' ? 'space-y-6 nex-module-dashboard' : 'space-y-6'}>
       {feedback.message && (
         <div
           className={[
@@ -5942,28 +5950,28 @@ export default function B2GEditais() {
       ) : activeTab === 'leads' ? (
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <AnimatedStats
+            <DashboardKPICard
               title="Leads filtrados"
               value={filteredLeads.length}
               subtitle="Base atual"
               icon={Users}
               color="blue"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Prospects"
               value={filteredLeads.filter((item) => item?.status === 'PROSPECT').length}
               subtitle="Em qualificação"
               icon={Target}
               color="purple"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Hot leads"
               value={filteredLeads.filter((item) => Number(item?.leadScore || 0) >= 80).length}
               subtitle="Score 80+"
               icon={AlertTriangle}
               color="orange"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Cobertura UF"
               value={leadRegionalCoverage}
               subtitle="Estados com lead"
@@ -6050,28 +6058,28 @@ export default function B2GEditais() {
       ) : activeTab === 'oportunidades' ? (
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <AnimatedStats
+            <DashboardKPICard
               title="Oportunidades"
               value={filteredOpportunities.length}
               subtitle="Pipeline filtrado"
               icon={Target}
               color="blue"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Em aberto"
               value={openOpportunitiesCount}
               subtitle="Sem ganho/perda"
               icon={Workflow}
               color="purple"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Alta probabilidade"
               value={highProbabilityOpportunities}
               subtitle="Probabilidade 70%+"
               icon={TrendingUp}
               color="green"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Ganhas"
               value={
                 filteredOpportunities.filter(
@@ -6655,38 +6663,38 @@ export default function B2GEditais() {
               </button>
             </div>
 
-            <div className="crm-card p-5">
+            <div className="nex-stat-surface crm-card p-5">
               <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-emerald-500/35 bg-emerald-500/14">
-                <BadgeCheck className="h-6 w-6 text-emerald-600 dark:text-emerald-300" />
+                <BadgeCheck className="h-6 w-6 text-emerald-600 dark:text-emerald-300"  data-stat-icon/>
               </div>
               <div className="mt-4 text-xs font-black uppercase tracking-[0.08em] text-[var(--crm-muted)]">
                 Total analisados
               </div>
-              <div className="mt-1 text-4xl font-black text-[var(--crm-ink)]">
+              <div className="mt-1 text-4xl font-black text-[var(--crm-ink)]" data-stat-value>
                 {analyzedNotices.length}
               </div>
             </div>
 
-            <div className="crm-card p-5">
+            <div className="nex-stat-surface crm-card p-5">
               <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-500/35 bg-amber-500/14">
-                <AlertTriangle className="h-6 w-6 text-amber-600 dark:text-amber-300" />
+                <AlertTriangle className="h-6 w-6 text-amber-600 dark:text-amber-300"  data-stat-icon/>
               </div>
               <div className="mt-4 text-xs font-black uppercase tracking-[0.08em] text-[var(--crm-muted)]">
                 Não conformes (TR)
               </div>
-              <div className="mt-1 text-4xl font-black text-[var(--crm-ink)]">
+              <div className="mt-1 text-4xl font-black text-[var(--crm-ink)]" data-stat-value>
                 {nonConformTRCount}
               </div>
             </div>
 
-            <div className="crm-card p-5">
+            <div className="nex-stat-surface crm-card p-5">
               <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-cyan-500/35 bg-cyan-500/14">
-                <CalendarClock className="h-6 w-6 text-cyan-600 dark:text-cyan-300" />
+                <CalendarClock className="h-6 w-6 text-cyan-600 dark:text-cyan-300"  data-stat-icon/>
               </div>
               <div className="mt-4 text-xs font-black uppercase tracking-[0.08em] text-[var(--crm-muted)]">
                 Economia de tempo
               </div>
-              <div className="mt-1 text-4xl font-black text-[var(--crm-ink)]">
+              <div className="mt-1 text-4xl font-black text-[var(--crm-ink)]" data-stat-value>
                 ~{analysisTimeSavedHours}h
               </div>
             </div>
@@ -7266,28 +7274,28 @@ export default function B2GEditais() {
       ) : activeTab === 'resumos' ? (
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <AnimatedStats
+            <DashboardKPICard
               title="Resumos gerados"
               value={summaries.length}
               subtitle="Editais com resumo"
               icon={FileText}
               color="blue"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Cobertura"
               value={summaryCoverage}
               subtitle="% dos editais filtrados"
               icon={BarChart3}
               color="purple"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Com análise AI"
               value={summaries.filter((item) => !!item?.aiAnalysis).length}
               subtitle="Parecer completo"
               icon={Brain}
               color="green"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Sem resumo"
               value={Math.max(filteredNotices.length - summaries.length, 0)}
               subtitle="Pendentes de geração"
@@ -7384,28 +7392,28 @@ export default function B2GEditais() {
         <><div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4 flex-1">
-              <AnimatedStats
+              <DashboardKPICard
                 title="Atas RP"
                 value={atasStats.total}
                 subtitle="Total filtrado"
                 icon={Landmark}
                 color="blue"
               />
-              <AnimatedStats
+              <DashboardKPICard
                 title="Ativas"
                 value={atasStats.active}
                 subtitle="Não encerradas"
                 icon={CheckCircle2}
                 color="green"
               />
-              <AnimatedStats
+              <DashboardKPICard
                 title="Em análise"
                 value={atasStats.inProgress}
                 subtitle="Status em andamento"
                 icon={Brain}
                 color="purple"
               />
-              <AnimatedStats
+              <DashboardKPICard
                 title="Enviadas"
                 value={atasStats.sent}
                 subtitle="Fase final"
@@ -7648,28 +7656,28 @@ export default function B2GEditais() {
       ) : activeTab === 'atividades' ? (
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <AnimatedStats
+            <DashboardKPICard
               title="Atividades"
               value={activitiesStats.total}
               subtitle="Total filtrado"
               icon={Workflow}
               color="blue"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Em aberto"
               value={activitiesStats.open}
               subtitle="Pendentes ou em andamento"
               icon={CalendarClock}
               color="purple"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Vencendo em 7 dias"
               value={activitiesStats.dueSoon}
               subtitle="Prioridade operacional"
               icon={AlertTriangle}
               color="orange"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Atrasadas"
               value={activitiesStats.overdue}
               subtitle="Necessita ação imediata"
@@ -7930,21 +7938,21 @@ export default function B2GEditais() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-3">
-            <AnimatedStats
+            <DashboardKPICard
               title="Documentos válidos"
               value={documentationStats.valid}
               subtitle="Em conformidade"
               icon={CheckCircle2}
               color="green"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Próximos ao vencimento"
               value={documentationStats.expiring}
               subtitle={`Até ${B2G_REPOSITORY_EXPIRING_THRESHOLD_DAYS} dias`}
               icon={Clock3}
               color="orange"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Documentos expirados"
               value={documentationStats.expired}
               subtitle="Necessitam renovação"
@@ -8189,28 +8197,28 @@ export default function B2GEditais() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <AnimatedStats
+            <DashboardKPICard
               title="Total no histórico"
               value={historicalOutcomeOpportunities.length}
               subtitle="NO GO, perdidas e ganhas"
               icon={History}
               color="blue"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="NO GO"
               value={historicalNoGoCount}
               subtitle="Encerradas por inviabilidade"
               icon={AlertTriangle}
               color="orange"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Perdidas"
               value={historicalLostCount}
               subtitle="Status perdido"
               icon={Target}
               color="purple"
             />
-            <AnimatedStats
+            <DashboardKPICard
               title="Ganhas"
               value={historicalWonCount}
               subtitle="Status ganho"

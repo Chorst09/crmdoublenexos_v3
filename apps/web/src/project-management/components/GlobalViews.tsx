@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Home, CheckCircle2, FileText, LayoutTemplate, Clock, Calendar,
   Search, Plus, Filter, List, Sparkles, ArrowLeft,
@@ -10,6 +10,10 @@ import { Tldraw } from 'tldraw';
 import 'tldraw/tldraw.css';
 import { jsPDF } from 'jspdf';
 import ArchitectureDiagram from './ArchitectureDiagram';
+import BpmnProcessDiagram from './BpmnProcessDiagram';
+import ProductBrainstormBoard from './ProductBrainstormBoard';
+import { exportBpmnDiagramToPdf, exportAllBpmnDiagramsToPdf } from './bpmnPdfExport';
+import { BPMN_TEMPLATES, cloneBpmnDiagram, createBpmnFromSteps, type BpmnDiagram } from '../data/bpmnTemplates';
 import type { Issue, ProjectTeamMember, Space } from '../types';
 import { buildApiUrl, getAuthHeaders } from '../../config/api';
 
@@ -396,6 +400,7 @@ export function HomeView({
   getPhaseCount,
   onCreateProject,
   onOpenDashboard,
+  onOpenWhiteboards,
   onEditProject,
   onDeleteProject
 }: {
@@ -404,9 +409,52 @@ export function HomeView({
   getPhaseCount?: (projectId: string) => number;
   onCreateProject?: () => void;
   onOpenDashboard?: () => void;
+  onOpenWhiteboards?: () => void;
   onEditProject?: (projectId: string) => void;
   onDeleteProject?: (projectId: string) => void;
 }) {
+  const createdBoards = useMemo(() => {
+    const list: Array<{ id: string; title: string; kind: string; subtitle: string; countLabel: string; color: string }> = [];
+    try {
+      const rawProc = window.localStorage.getItem('pm-process-mapping-v1');
+      if (rawProc) {
+        const parsed = JSON.parse(rawProc);
+        const processes = Array.isArray(parsed?.processes) ? parsed.processes : [];
+        processes.forEach((proc: any) => {
+          list.push({
+            id: proc.id || proc.name,
+            title: proc.name || 'Mapeamento de Processos',
+            kind: 'BPMN',
+            subtitle: proc.responsibleName ? `Responsável: ${proc.responsibleName}` : 'Arquitetura de Processos',
+            countLabel: `${Array.isArray(proc.diagrams) ? proc.diagrams.length : 1} diagrama(s)`,
+            color: '#18c8df'
+          });
+        });
+      }
+    } catch {}
+    try {
+      const rawBrain = window.localStorage.getItem('pm-product-brainstorm-v2') || window.localStorage.getItem('pm-product-brainstorm-board');
+      if (rawBrain) {
+        const parsed = JSON.parse(rawBrain);
+        const ideasCount = Array.isArray(parsed?.ideas) ? parsed.ideas.length : 0;
+        list.push({
+          id: 'brainstorm-v2',
+          title: parsed?.productName || 'Brainstorming de Produto',
+          kind: 'Quadro Inteligente',
+          subtitle: 'Discovery • RICE • Matriz 2×2 • Roadmap',
+          countLabel: `${ideasCount} ideia(s)`,
+          color: '#22c55e'
+        });
+      }
+    } catch {}
+    if (list.length === 0) {
+      list.push(
+        { id: 'default-bpmn', title: 'Mapeamento de Processos', kind: 'BPMN', subtitle: 'Macroprocesso comercial e entrega', countLabel: '8 diagramas', color: '#18c8df' },
+        { id: 'default-brain', title: 'Brainstorming de Produto', kind: 'Quadro Inteligente', subtitle: 'Canvas, RICE, Matriz e Roadmap', countLabel: '5 ideias', color: '#22c55e' }
+      );
+    }
+    return list;
+  }, []);
   const openProjectPdfPreview = (project: Space) => {
     const projectIssues = issues
       .filter((issue) => issue.projectId === project.id)
@@ -478,32 +526,41 @@ export function HomeView({
                 <button
                   type="button"
                   onClick={onCreateProject}
-                  className="flex items-center gap-2 rounded-md bg-[#2563eb] px-5 py-2.5 text-sm font-black text-[rgb(var(--crm-ink-rgb)_/_1)] transition-colors hover:bg-[#1d4ed8] hover:text-[rgb(var(--crm-ink-rgb)_/_1)]"
+                  className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-blue-600 to-cyan-600 px-5 py-2.5 text-sm font-black text-white shadow-lg shadow-cyan-500/20 transition-all hover:brightness-110"
                 >
                   <Plus className="h-4 w-4" />
                   Novo projeto
                 </button>
                 <button
                   type="button"
+                  onClick={onOpenWhiteboards}
+                  className="flex items-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-5 py-2.5 text-sm font-bold text-cyan-200 transition-colors hover:bg-cyan-500/25"
+                >
+                  <LayoutTemplate className="h-4 w-4 text-cyan-400" />
+                  Quadros ({createdBoards.length})
+                </button>
+                <button
+                  type="button"
                   onClick={onOpenDashboard}
-                  className="flex items-center gap-2 rounded-md border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-rgb)/0.8)] px-5 py-2.5 text-sm font-bold text-[var(--crm-ink)] transition-colors hover:border-[#2563eb] hover:text-[rgb(var(--crm-ink-rgb)_/_1)]"
+                  className="flex items-center gap-2 rounded-lg border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-rgb)/0.8)] px-5 py-2.5 text-sm font-bold text-[var(--crm-ink)] transition-colors hover:border-[#22c55e]"
                 >
                   <BarChart2 className="h-4 w-4 text-[#22c55e]" />
-                  Ver painel
+                  Painéis
                 </button>
               </div>
             </div>
 
             <div className="grid content-center gap-3">
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
                   [String(projects.length), 'Projetos', '#22c55e'],
                   [String(projects.reduce((total, project) => total + (getPhaseCount?.(project.id) || 0), 0)), 'Fases', '#f6b40b'],
-                  [String(projects.filter(project => project.status === 'EM_ANDAMENTO').length), 'Em andamento', '#18c8df']
+                  [String(projects.filter(project => project.status === 'EM_ANDAMENTO').length), 'Em andamento', '#18c8df'],
+                  [String(createdBoards.length), 'Quadros', '#8b5cf6']
                 ].map(([value, label, color]) => (
-                  <div key={label} className="rounded-lg border border-[var(--crm-border)] bg-transparent p-4 backdrop-blur">
-                    <p className="text-2xl font-black text-[rgb(var(--crm-ink-rgb)_/_1)]" style={{ color }}>{value}</p>
-                    <p className="mt-1 text-[11px] font-semibold uppercase text-[var(--crm-muted)]">{label}</p>
+                  <div key={label} className="nex-stat-surface rounded-lg border border-[var(--crm-border)] bg-transparent p-3.5 backdrop-blur">
+                    <p className="text-2xl font-black text-[rgb(var(--crm-ink-rgb)_/_1)]" style={{ color }} data-stat-value>{value}</p>
+                    <p className="mt-1 text-[10px] font-semibold uppercase text-[var(--crm-muted)]">{label}</p>
                   </div>
                 ))}
               </div>
@@ -561,15 +618,15 @@ export function HomeView({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[920px] text-left text-sm">
+              <table className="w-full text-left text-sm">
                 <thead className="border-b border-[var(--crm-border)] text-[11px] font-black uppercase tracking-wide text-[var(--crm-muted)]">
                   <tr>
-                    <th className="px-5 py-3">Projeto</th>
-                    <th className="px-5 py-3">Cliente</th>
-                    <th className="px-5 py-3">Status</th>
-                    <th className="px-5 py-3">Fases</th>
-                    <th className="px-5 py-3">Gestor</th>
-                    <th className="px-5 py-3 text-right">Ações</th>
+                    <th className="px-4 py-3">Projeto</th>
+                    <th className="px-4 py-3">Cliente</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Fases</th>
+                    <th className="px-4 py-3">Gestor</th>
+                    <th className="px-4 py-3 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--crm-border)]">
@@ -632,6 +689,60 @@ export function HomeView({
           )}
         </section>
 
+        {/* Todos os Quadros Criados */}
+        <section className="rounded-xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--crm-border)]">
+            <div>
+              <h2 className="text-lg font-black text-[var(--crm-ink)] flex items-center gap-2">
+                <LayoutTemplate className="h-5 w-5 text-[#18c8df]" />
+                Quadros Criados (Processos, Brainstorming & Arquitetura)
+              </h2>
+              <p className="mt-1 text-xs text-[var(--crm-muted)]">
+                {createdBoards.length} quadro{createdBoards.length !== 1 ? 's' : ''} ativo{createdBoards.length !== 1 ? 's' : ''} no workspace.
+              </p>
+            </div>
+            {onOpenWhiteboards && (
+              <button
+                type="button"
+                onClick={onOpenWhiteboards}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-bold text-cyan-300 hover:bg-cyan-500/25 transition-colors"
+              >
+                <LayoutTemplate className="h-4 w-4" />
+                Abrir Central de Quadros
+              </button>
+            )}
+          </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {createdBoards.map((board) => (
+              <div
+                key={board.id}
+                onClick={() => onOpenWhiteboards?.()}
+                className="group rounded-xl border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.7)] p-4 transition-all hover:border-cyan-500/50 hover:shadow-lg cursor-pointer flex flex-col justify-between gap-3"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span
+                      className="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase"
+                      style={{ backgroundColor: `${board.color}20`, color: board.color }}
+                    >
+                      {board.kind}
+                    </span>
+                    <span className="text-[11px] font-semibold text-[var(--crm-muted)]">{board.countLabel}</span>
+                  </div>
+                  <h3 className="text-sm font-black text-[var(--crm-ink)] group-hover:text-cyan-300 transition-colors">
+                    {board.title}
+                  </h3>
+                  <p className="mt-1 text-xs text-[var(--crm-muted)]">{board.subtitle}</p>
+                </div>
+                <div className="flex items-center justify-end text-xs font-bold text-cyan-400">
+                  Abrir quadro <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
         <section className="grid gap-4 lg:grid-cols-[1fr_1fr_1fr]">
           {[
             { icon: Target, title: 'Escopo claro', text: 'Cada projeto começa com objetivo, escopo, entregáveis, critérios de sucesso e responsáveis.', color: 'text-[#2563eb]' },
@@ -677,14 +788,30 @@ export function PlannedView({
   onCreateProject?: () => void;
   onOpenProject?: (projectId: string) => void;
 }) {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'TODOS' | 'PLANEJADO' | 'EM_ANDAMENTO'>('TODOS');
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const todayTime = today.getTime();
   const nextWeekTime = todayTime + 7 * 24 * 60 * 60 * 1000;
-  const plannedProjects = projects
-    .filter((project) => project.status === 'PLANEJADO')
-    .sort((a, b) => plannedTime(a.startDate || a.createdAt) - plannedTime(b.startDate || b.createdAt));
-  const plannedIssues = issues.filter((issue) => ['PENDENTE', 'PLANEJAMENTO'].includes(issue.status));
+
+  const filteredProjects = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return projects
+      .filter((p) => {
+        if (statusFilter !== 'TODOS' && p.status !== statusFilter) return false;
+        if (!q) return true;
+        return (
+          (p.name || '').toLowerCase().includes(q) ||
+          (p.client || '').toLowerCase().includes(q) ||
+          (p.manager || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => plannedTime(a.startDate || a.createdAt) - plannedTime(b.startDate || b.createdAt));
+  }, [projects, searchTerm, statusFilter]);
+
+  const plannedProjectsCount = projects.filter((p) => p.status === 'PLANEJADO').length;
+  const plannedIssues = issues.filter((issue) => ['PENDENTE', 'PLANEJAMENTO', 'EM PROGRESSO'].includes(issue.status));
   const todayIssues = plannedIssues.filter((issue) => plannedTime(issue.dueDate) === todayTime);
   const overdueIssues = plannedIssues.filter((issue) => plannedTime(issue.dueDate) < todayTime);
   const nextIssues = plannedIssues
@@ -696,128 +823,198 @@ export function PlannedView({
     .slice(0, 6);
 
   return (
-    <div className="h-full bg-transparent overflow-y-auto p-8 text-[var(--crm-ink)]">
-      <div className="max-w-7xl mx-auto">
-        <div className="flex items-center justify-between mb-8">
-          <h1 className="text-2xl font-bold text-[var(--crm-ink)] flex items-center gap-3">
-            <Calendar className="w-6 h-6 text-[#22c55e]" />
-            Planejado
-          </h1>
-          <div className="flex items-center gap-3">
-            <button className="flex items-center gap-2 text-sm text-[var(--crm-muted)] hover:text-[var(--crm-ink)] bg-[var(--crm-surface)] border border-[var(--crm-border)] px-3 py-1.5 rounded-md transition-colors">
-              <Calendar className="w-4 h-4" /> Hoje
-            </button>
+    <div className="h-full bg-transparent overflow-y-auto p-6 sm:p-8 text-[var(--crm-ink)]">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Cabeçalho Modernizado */}
+        <div className="rounded-2xl border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.9)] p-6 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-0.5 text-[11px] font-bold text-emerald-300 mb-2">
+                <Calendar className="w-3.5 h-3.5" /> Cronograma & Entregas
+              </span>
+              <h1 className="text-2xl font-black text-[var(--crm-ink)]">Planejado</h1>
+              <p className="text-xs sm:text-sm text-[var(--crm-muted)] mt-1">
+                Acompanhe projetos programados, prazos críticos de hoje, atrasos e próximas entregas de 7 dias.
+              </p>
+            </div>
             <button
               type="button"
               onClick={onCreateProject}
-              className="flex items-center gap-2 text-sm text-[rgb(var(--crm-ink-rgb)_/_1)] bg-[#2563eb] hover:bg-[#1d4ed8] hover:text-[rgb(var(--crm-ink-rgb)_/_1)] px-3 py-1.5 rounded-md transition-colors font-medium"
+              className="inline-flex items-center gap-2 text-xs sm:text-sm text-white bg-[#2563eb] hover:bg-[#1d4ed8] px-4 py-2.5 rounded-lg transition-colors font-bold shadow-sm"
             >
               <Plus className="w-4 h-4" /> Novo Projeto
             </button>
+          </div>
+
+          {/* 4 KPIs */}
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { label: 'Projetos Planejados', value: String(plannedProjectsCount), sub: `${projects.length} no portfólio`, color: '#22c55e', icon: CheckCircle2 },
+              { label: 'Fases Ativas', value: String(plannedIssues.length), sub: 'Pendentes ou em curso', color: '#18c8df', icon: Layers3 },
+              { label: 'Para Hoje', value: String(todayIssues.length), sub: 'Vencimento hoje', color: '#f6b40b', icon: Clock },
+              { label: 'Em Atraso', value: String(overdueIssues.length), sub: `${nextIssues.length} nos próx. 7 dias`, color: '#f43f5e', icon: AlertTriangle },
+            ].map((kpi) => {
+              const Icon = kpi.icon;
+              return (
+                <div key={kpi.label} className="rounded-xl border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-rgb)/0.75)] p-4 flex items-center justify-between">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase text-[var(--crm-muted)]">{kpi.label}</p>
+                    <p className="mt-1 text-2xl font-black text-[var(--crm-ink)]">{kpi.value}</p>
+                    <p className="text-[11px] text-[var(--crm-muted)]">{kpi.sub}</p>
+                  </div>
+                  <div className="h-10 w-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${kpi.color}18`, color: kpi.color }}>
+                    <Icon className="h-5 w-5" />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Barra de Filtro */}
+          <div className="mt-5 pt-4 border-t border-[var(--crm-border)] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {(['TODOS', 'PLANEJADO', 'EM_ANDAMENTO'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    statusFilter === st
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-[rgb(var(--crm-surface-rgb)/0.8)] text-[var(--crm-muted)] border border-[var(--crm-border)] hover:text-white'
+                  }`}
+                >
+                  {st === 'TODOS' ? 'Todos' : st === 'PLANEJADO' ? 'Planejados' : 'Em Andamento'}
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full sm:w-72">
+              <Search className="w-3.5 h-3.5 text-[var(--crm-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Buscar projeto, cliente ou gestor..."
+                className="w-full rounded-lg border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-rgb)/0.8)] pl-8 pr-3 py-1.5 text-xs text-[var(--crm-ink)] outline-none focus:border-emerald-400"
+              />
+            </div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 flex flex-col gap-4">
-            <div className="flex items-end justify-between gap-4">
-              <div>
-                <h2 className="text-sm font-semibold text-[var(--crm-muted)] uppercase tracking-wider">Projetos planejados</h2>
-                <p className="mt-1 text-xs text-[var(--crm-muted)]">{plannedProjects.length} projeto{plannedProjects.length !== 1 ? 's' : ''} aguardando inicio.</p>
-              </div>
-              <span className="rounded-full border border-[#22c55e]/30 bg-[#22c55e]/10 px-3 py-1 text-xs font-black text-[#22c55e]">
-                PLANEJADO
-              </span>
-            </div>
-
-            {plannedProjects.length === 0 ? (
-              <div className="bg-[var(--crm-surface)] border border-[var(--crm-border)] rounded-md p-8 flex flex-col items-center justify-center min-h-[250px] text-center">
+            {filteredProjects.length === 0 ? (
+              <div className="bg-[var(--crm-surface)] border border-[var(--crm-border)] rounded-2xl p-10 flex flex-col items-center justify-center min-h-[250px] text-center">
                 <div className="w-16 h-16 bg-[#22c55e]/10 rounded-full flex items-center justify-center mb-4">
                   <CheckCircle2 className="w-8 h-8 text-[#22c55e]" />
                 </div>
-                <h2 className="text-lg font-semibold text-[var(--crm-ink)] mb-2">Nenhum projeto planejado</h2>
-                <p className="text-[var(--crm-muted)] max-w-sm">Crie um projeto novo ou converta uma oportunidade ganha para iniciar o planejamento.</p>
+                <h2 className="text-lg font-semibold text-[var(--crm-ink)] mb-2">Nenhum projeto encontrado</h2>
+                <p className="text-[var(--crm-muted)] max-w-sm">Crie um projeto novo ou ajuste os filtros acima.</p>
               </div>
             ) : (
               <div className="grid gap-4">
-                {plannedProjects.map((project) => (
-                  <article key={project.id} className="rounded-lg border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5">
-                    <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-                      <div className="min-w-0">
-                        <div className="mb-2 flex flex-wrap items-center gap-2">
-                          {project.number && (
-                            <span className="rounded-full border border-[#18c8df]/35 bg-[#18c8df]/10 px-2.5 py-1 text-[11px] font-black text-[#18c8df]">
-                              {project.number}
+                {filteredProjects.map((project) => {
+                  const pIssues = issues.filter((i) => i.projectId === project.id);
+                  const pDone = pIssues.filter((i) => i.status === 'CONCLUÍDO').length;
+                  const pct = pIssues.length ? Math.round((pDone / pIssues.length) * 100) : 0;
+                  return (
+                    <article key={project.id} className="rounded-2xl border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.85)] p-5 hover:border-emerald-500/40 transition-all shadow-md">
+                      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                        <div className="min-w-0 flex-1">
+                          <div className="mb-2 flex flex-wrap items-center gap-2">
+                            {project.number && (
+                              <span className="rounded-full border border-[#18c8df]/35 bg-[#18c8df]/10 px-2.5 py-0.5 text-[11px] font-black text-[#18c8df]">
+                                {project.number}
+                              </span>
+                            )}
+                            <span className="rounded-full border border-[#2563eb]/35 bg-[#2563eb]/10 px-2.5 py-0.5 text-[11px] font-black text-[var(--pm-accent-text)]">
+                              {project.status || 'PLANEJADO'}
                             </span>
-                          )}
-                          <span className="rounded-full border border-[#2563eb]/35 bg-[#2563eb]/10 px-2.5 py-1 text-[11px] font-black text-[var(--pm-accent-text)]">
-                            {project.type || 'Projeto'}
-                          </span>
+                            <span className="text-[11px] font-semibold text-[var(--crm-muted)]">
+                              {pIssues.length} fases ({pct}% concluído)
+                            </span>
+                          </div>
+                          <h3 className="truncate text-lg font-black text-[var(--crm-ink)]">{project.name}</h3>
+                          <p className="mt-0.5 text-xs font-semibold text-[var(--crm-muted)]">{project.client || 'Cliente não informado'}</p>
+                          <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--crm-ink)]/85">{project.scope || project.objective || 'Escopo ainda não informado.'}</p>
                         </div>
-                        <h3 className="truncate text-lg font-black text-[var(--crm-ink)]">{project.name}</h3>
-                        <p className="mt-1 text-sm text-[var(--crm-muted)]">{project.client || 'Cliente nao informado'}</p>
-                        <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-[var(--crm-ink)]">{project.scope || project.objective || 'Escopo ainda nao informado.'}</p>
+                        <button
+                          type="button"
+                          onClick={() => onOpenProject?.(project.id)}
+                          className="flex shrink-0 items-center justify-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-bold text-cyan-300 transition-colors hover:bg-cyan-500/25"
+                        >
+                          Abrir Projeto <ArrowUpRight className="h-4 w-4" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onOpenProject?.(project.id)}
-                        className="flex shrink-0 items-center justify-center gap-2 rounded-md border border-[var(--crm-border)] bg-transparent px-3 py-2 text-sm font-bold text-[var(--crm-ink)] transition-colors hover:border-[#2563eb] hover:text-[rgb(var(--crm-ink-rgb)_/_1)]"
-                      >
-                        Abrir <ArrowUpRight className="h-4 w-4 text-[#2563eb]" />
-                      </button>
-                    </div>
-                    <div className="mt-5 grid gap-3 text-xs md:grid-cols-3">
-                      <div className="rounded-md border border-[var(--crm-border)] bg-transparent p-3">
-                        <p className="font-bold uppercase text-[var(--crm-muted)]">Inicio previsto</p>
-                        <p className="mt-1 font-black text-[var(--crm-ink)]">{plannedDateLabel(project.startDate)}</p>
+                      <div className="mt-4 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-500" style={{ width: `${pct}%` }} />
                       </div>
-                      <div className="rounded-md border border-[var(--crm-border)] bg-transparent p-3">
-                        <p className="font-bold uppercase text-[var(--crm-muted)]">Fim previsto</p>
-                        <p className="mt-1 font-black text-[var(--crm-ink)]">{plannedDateLabel(project.endDate)}</p>
+                      <div className="mt-4 grid gap-3 text-xs md:grid-cols-3">
+                        <div className="rounded-lg border border-[var(--crm-border)] bg-black/20 p-3">
+                          <p className="font-bold uppercase text-[10px] text-[var(--crm-muted)]">Início previsto</p>
+                          <p className="mt-1 font-black text-[var(--crm-ink)]">{plannedDateLabel(project.startDate)}</p>
+                        </div>
+                        <div className="rounded-lg border border-[var(--crm-border)] bg-black/20 p-3">
+                          <p className="font-bold uppercase text-[10px] text-[var(--crm-muted)]">Fim previsto</p>
+                          <p className="mt-1 font-black text-[var(--crm-ink)]">{plannedDateLabel(project.endDate)}</p>
+                        </div>
+                        <div className="rounded-lg border border-[var(--crm-border)] bg-black/20 p-3">
+                          <p className="font-bold uppercase text-[10px] text-[var(--crm-muted)]">Gestor</p>
+                          <p className="mt-1 truncate font-black text-[var(--crm-ink)]">{project.manager || 'Não definido'}</p>
+                        </div>
                       </div>
-                      <div className="rounded-md border border-[var(--crm-border)] bg-transparent p-3">
-                        <p className="font-bold uppercase text-[var(--crm-muted)]">Gestor</p>
-                        <p className="mt-1 truncate font-black text-[var(--crm-ink)]">{project.manager || 'Nao definido'}</p>
-                      </div>
-                    </div>
-                  </article>
-                ))}
+                    </article>
+                  );
+                })}
               </div>
             )}
           </div>
 
           <div className="flex flex-col gap-4">
-            <h2 className="text-sm font-semibold text-[var(--crm-muted)] uppercase tracking-wider">Para Hoje</h2>
-            <div className="bg-[var(--crm-surface)] border border-[var(--crm-border)] rounded-md p-4 flex flex-col gap-3">
+            <div className="rounded-2xl border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.85)] p-4 space-y-3">
+              <h2 className="text-xs font-black text-amber-300 uppercase tracking-wider flex items-center gap-2">
+                <Clock className="w-4 h-4" /> Para Hoje ({todayIssues.length})
+              </h2>
               {todayIssues.length === 0 ? (
-                <p className="text-sm text-[var(--crm-muted)]">Nenhuma fase planejada para hoje.</p>
+                <p className="text-xs text-[var(--crm-muted)]">Nenhuma fase planejada para hoje.</p>
               ) : todayIssues.map((issue) => (
-                <div key={issue.id} className="flex gap-3 rounded-md border border-[var(--crm-border)] bg-transparent p-3">
+                <div key={issue.id} className="flex gap-3 rounded-lg border border-[var(--crm-border)] bg-black/20 p-3">
                   <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#22c55e]" />
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-[var(--crm-ink)]">{issue.title}</p>
-                    <p className="text-xs text-[var(--crm-muted)]">{issue.assignee?.name || 'Sem responsavel'}</p>
+                    <p className="truncate text-xs font-bold text-[var(--crm-ink)]">{issue.title}</p>
+                    <p className="text-[11px] text-[var(--crm-muted)]">{issue.assignee?.name || 'Sem responsável'}</p>
                   </div>
                 </div>
               ))}
             </div>
 
-            <h2 className="text-sm font-semibold text-[var(--crm-muted)] uppercase tracking-wider">Atrasadas</h2>
-            <div className="bg-[var(--crm-surface)] border border-[var(--crm-border)] rounded-md p-6 text-center text-[var(--crm-muted)] text-sm">
-              {overdueIssues.length === 0 ? 'Nenhuma tarefa em atraso.' : `${overdueIssues.length} tarefa${overdueIssues.length !== 1 ? 's' : ''} em atraso.`}
+            <div className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-4 space-y-2">
+              <h2 className="text-xs font-black text-rose-300 uppercase tracking-wider flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4" /> Atrasadas ({overdueIssues.length})
+              </h2>
+              {overdueIssues.length === 0 ? (
+                <p className="text-xs text-rose-200/70">Nenhuma tarefa em atraso.</p>
+              ) : overdueIssues.slice(0, 5).map((issue) => (
+                <div key={issue.id} className="rounded-lg border border-rose-500/25 bg-black/25 p-2.5 text-xs">
+                  <p className="font-bold text-rose-100 truncate">{issue.title}</p>
+                  <p className="text-[10px] text-rose-300/80">Venceu em {plannedDateLabel(issue.dueDate)}</p>
+                </div>
+              ))}
             </div>
 
-            <h2 className="text-sm font-semibold text-[var(--crm-muted)] uppercase tracking-wider mt-4">Próximos 7 dias</h2>
-            <div className="bg-[var(--crm-surface)] border border-[var(--crm-border)] rounded-md p-4 flex flex-col gap-3">
+            <div className="rounded-2xl border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.85)] p-4 space-y-3">
+              <h2 className="text-xs font-black text-cyan-300 uppercase tracking-wider flex items-center gap-2">
+                <Calendar className="w-4 h-4" /> Próximos 7 dias ({nextIssues.length})
+              </h2>
               {nextIssues.length === 0 ? (
-                <p className="text-sm text-[var(--crm-muted)]">Nenhuma fase prevista nos próximos dias.</p>
+                <p className="text-xs text-[var(--crm-muted)]">Nenhuma fase prevista nos próximos dias.</p>
               ) : nextIssues.map((issue) => (
-                <div key={issue.id} className="flex gap-3 p-2 rounded-lg border border-transparent transition-colors hover:border-[var(--crm-border)] hover:bg-transparent">
-                  <div className="w-8 h-8 rounded bg-[#2563eb]/10 text-[#2563eb] flex items-center justify-center shrink-0">
+                <div key={issue.id} className="flex gap-3 p-2.5 rounded-lg border border-[var(--crm-border)] bg-black/20">
+                  <div className="w-8 h-8 rounded bg-[#2563eb]/15 text-[#38bdf8] flex items-center justify-center shrink-0">
                     <Clock className="w-4 h-4" />
                   </div>
                   <div className="overflow-hidden">
-                    <p className="text-sm font-medium text-[var(--crm-ink)] truncate">{issue.title}</p>
-                    <p className="text-xs text-[var(--crm-muted)]">{plannedDateLabel(issue.dueDate)}</p>
+                    <p className="text-xs font-bold text-[var(--crm-ink)] truncate">{issue.title}</p>
+                    <p className="text-[11px] text-[var(--crm-muted)]">{plannedDateLabel(issue.dueDate)}</p>
                   </div>
                 </div>
               ))}
@@ -1101,17 +1298,17 @@ export function DocsView({
                 <p className="mt-2 truncate text-base font-black text-[var(--crm-ink)]">{selectedProject?.name || 'Projeto'}</p>
                 <p className="mt-1 text-xs text-[var(--pm-accent-text)]">{selectedProject?.number || selectedProject?.status || 'Documento'}</p>
               </div>
-              <div className="rounded-lg border border-[var(--crm-border)] bg-[var(--crm-surface)] p-4">
+              <div className="nex-stat-surface rounded-lg border border-[var(--crm-border)] bg-[var(--crm-surface)] p-4">
                 <p className="text-[11px] font-black uppercase tracking-wide text-[var(--crm-muted)]">Total</p>
-                <p className="mt-2 text-2xl font-black text-[var(--crm-ink)]">{documents.length}</p>
+                <p className="mt-2 text-2xl font-black text-[var(--crm-ink)]" data-stat-value>{documents.length}</p>
               </div>
-              <div className="rounded-lg border border-[var(--crm-border)] bg-[var(--crm-surface)] p-4">
+              <div className="nex-stat-surface rounded-lg border border-[var(--crm-border)] bg-[var(--crm-surface)] p-4">
                 <p className="text-[11px] font-black uppercase tracking-wide text-[var(--crm-muted)]">Contratos/Aceites</p>
-                <p className="mt-2 text-2xl font-black text-[#22c55e]">{documents.filter((item) => ['CONTRACT', 'ACCEPTANCE'].includes(item.category)).length}</p>
+                <p className="mt-2 text-2xl font-black text-[#22c55e]" data-stat-value>{documents.filter((item) => ['CONTRACT', 'ACCEPTANCE'].includes(item.category)).length}</p>
               </div>
-              <div className="rounded-lg border border-[var(--crm-border)] bg-[var(--crm-surface)] p-4">
+              <div className="nex-stat-surface rounded-lg border border-[var(--crm-border)] bg-[var(--crm-surface)] p-4">
                 <p className="text-[11px] font-black uppercase tracking-wide text-[var(--crm-muted)]">Entregaveis</p>
-                <p className="mt-2 text-2xl font-black text-[#18c8df]">{documents.filter((item) => item.category === 'DELIVERABLE').length}</p>
+                <p className="mt-2 text-2xl font-black text-[#18c8df]" data-stat-value>{documents.filter((item) => item.category === 'DELIVERABLE').length}</p>
               </div>
             </div>
 
@@ -1486,45 +1683,123 @@ export function ProcessMappingBoard({ activeProject = null, onBack }: { activePr
   interface ProcessMapping {
     id: string;
     name: string;
+    companyName?: string;
+    responsibleName?: string;
+    companyLogo?: string;
     steps: ProcessStep[];
     swimlanes: Swimlane[];
     actions: string[];
+    diagrams?: BpmnDiagram[];
+    bpmn?: BpmnDiagram;
   }
 
   const projectId = activeProject?.id || 'global';
-  const localStorageKey = `pm-process-mappings-list-${projectId}`;
+  const localStorageKey = `pm-process-mappings-v2-${projectId}`;
+  const legacyStorageKey = `pm-process-mappings-list-${projectId}`;
+
+  const buildArchitectureProcess = (): ProcessMapping => {
+    const first = BPMN_TEMPLATES[0];
+    return {
+      id: 'nexos-arquitetura',
+      name: 'Arquitetura Comercial & Implantação (BPMN 00–07)',
+      companyName: 'NEXOS CRM',
+      responsibleName: 'Gestão de Processos',
+      steps: first.nodes
+        .filter((n) => n.type === 'task' || n.type === 'subprocess' || n.type === 'gateway')
+        .map((n) => ({
+          title: n.label,
+          owner: first.lanes.find((l) => l.id === n.laneId)?.label || 'Responsável',
+          time: n.sla || '1 dia',
+          status: n.status || 'OK',
+          color: n.type === 'gateway' ? '#f6b40b' : '#2563eb',
+          items: [first.controlsText]
+        })),
+      swimlanes: first.lanes.map((l) => ({
+        area: l.label,
+        entries: first.nodes.filter((n) => n.laneId === l.id && n.type !== 'start' && n.type !== 'end').map((n) => n.label),
+        color: '#2563eb'
+      })),
+      actions: [first.controlsText],
+      diagrams: BPMN_TEMPLATES.map((tpl) => cloneBpmnDiagram(tpl))
+    };
+  };
+
+  const normalizeProcess = (proc: ProcessMapping): ProcessMapping => {
+    if (Array.isArray(proc.diagrams) && proc.diagrams.length > 0) return proc;
+    if (proc.bpmn) return { ...proc, diagrams: [proc.bpmn] };
+    return {
+      ...proc,
+      diagrams: [createBpmnFromSteps(proc.name, proc.steps || [], proc.swimlanes || [], proc.actions || [])]
+    };
+  };
 
   const [processes, setProcesses] = useState<ProcessMapping[]>(() => {
-    if (typeof window === 'undefined') return [{ id: 'default', name: 'Processo de Implantação Padrão', ...cloneBoard(PROCESS_DEFAULT_BOARD) }];
-    const saved = window.localStorage.getItem(localStorageKey);
-    if (saved) {
+    const defaultArch = buildArchitectureProcess();
+    if (typeof window === 'undefined') return [defaultArch];
+    const savedV2 = window.localStorage.getItem(localStorageKey);
+    if (savedV2) {
       try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        const parsed = JSON.parse(savedV2);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map(normalizeProcess);
+        }
       } catch (e) {
-        console.error('Erro ao ler mappings', e);
+        console.error('Erro ao ler mappings v2', e);
       }
     }
-    // Fallback: migrate from single board if exists
-    const single = window.localStorage.getItem(`pm-process-map-board-${projectId}`);
-    if (single) {
+    const savedLegacy = window.localStorage.getItem(legacyStorageKey);
+    if (savedLegacy) {
       try {
-        const parsedSingle = JSON.parse(single);
-        if (parsedSingle && parsedSingle.steps) {
-          return [{ id: 'default', name: 'Processo de Implantação Padrão', ...parsedSingle }];
+        const parsed = JSON.parse(savedLegacy);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const customOnes = parsed
+            .filter((p: ProcessMapping) => !BPMN_TEMPLATES.some((t) => t.id === p.id))
+            .map(normalizeProcess);
+          return [defaultArch, ...customOnes];
         }
-      } catch(e) {}
+      } catch (e) {
+        console.error('Erro ao migrar mappings', e);
+      }
     }
-    return [{ id: 'default', name: 'Processo de Implantação Padrão', ...cloneBoard(PROCESS_DEFAULT_BOARD) }];
+    return [defaultArch];
   });
 
-  const [activeProcessId, setActiveProcessId] = useState<string>(processes[0]?.id || 'default');
+  const [activeProcessId, setActiveProcessId] = useState<string>(processes[0]?.id || 'nexos-arquitetura');
+  const [activeDiagramId, setActiveDiagramId] = useState<string>(processes[0]?.diagrams?.[0]?.id || 'bpmn-00');
+  const [viewMode, setViewMode] = useState<'bpmn' | 'cards'>('bpmn');
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState('');
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [isExportingPDF, setIsExportingPDF] = useState(false);
+  const [showNewProcessModal, setShowNewProcessModal] = useState(false);
+  const [showNewBpmnModal, setShowNewBpmnModal] = useState(false);
+  const [newProcessForm, setNewProcessForm] = useState({
+    name: '',
+    companyName: '',
+    responsibleName: '',
+    companyLogo: '',
+    mode: 'suite' as 'suite' | 'blank'
+  });
+  const [newBpmnForm, setNewBpmnForm] = useState({
+    code: 'BPMN-08',
+    title: '',
+    baseTemplateId: 'blank'
+  });
 
   const board = processes.find(p => p.id === activeProcessId) || processes[0];
+  const boardDiagrams = useMemo(() => {
+    const list = board.diagrams && board.diagrams.length > 0
+      ? board.diagrams
+      : [createBpmnFromSteps(board.name, board.steps, board.swimlanes, board.actions)];
+    return list.map((d) => ({
+      ...d,
+      companyName: d.companyName ?? board.companyName,
+      responsibleName: d.responsibleName ?? board.responsibleName,
+      companyLogo: d.companyLogo ?? board.companyLogo
+    }));
+  }, [board]);
+
+  const activeBpmn = boardDiagrams.find((d) => d.id === activeDiagramId) || boardDiagrams[0];
 
   const leadTime = board.steps.reduce((sum, step) => sum + (Number.parseInt(step.time, 10) || 0), 0);
   const bottlenecks = board.steps.filter(step => /risco|aten|bloq/i.test(step.status)).length;
@@ -1533,6 +1808,43 @@ export function ProcessMappingBoard({ activeProject = null, onBack }: { activePr
   const persistProcesses = (list: ProcessMapping[]) => {
     setProcesses(list);
     window.localStorage.setItem(localStorageKey, JSON.stringify(list));
+  };
+
+  const updateActiveBpmn = (updatedDiagram: BpmnDiagram) => {
+    const updated = processes.map((p) => {
+      if (p.id !== board.id) return p;
+      const currentList = p.diagrams && p.diagrams.length > 0 ? p.diagrams : [activeBpmn];
+      return {
+        ...p,
+        companyName: updatedDiagram.companyName ?? p.companyName,
+        responsibleName: updatedDiagram.responsibleName ?? p.responsibleName,
+        companyLogo: updatedDiagram.companyLogo ?? p.companyLogo,
+        diagrams: currentList.map((d) => (d.id === activeBpmn.id ? updatedDiagram : d))
+      };
+    });
+    persistProcesses(updated);
+  };
+
+  const handleSelectLinkedCode = (code: string) => {
+    const targetInBoard = boardDiagrams.find(
+      (d) => d.code.toUpperCase() === code.toUpperCase() || d.id.toUpperCase() === code.toUpperCase()
+    );
+    if (targetInBoard) {
+      setActiveDiagramId(targetInBoard.id);
+    }
+  };
+
+  const handleResetTemplate = () => {
+    const tpl = BPMN_TEMPLATES.find((t) => t.id === activeBpmn.id || t.code === activeBpmn.code);
+    if (!tpl) return;
+    if (!confirm(`Restaurar o diagrama padrão ${tpl.code}?`)) return;
+    updateActiveBpmn({
+      ...cloneBpmnDiagram(tpl),
+      id: activeBpmn.id,
+      companyName: board.companyName,
+      responsibleName: board.responsibleName,
+      companyLogo: board.companyLogo
+    });
   };
 
   const handleSaveProcess = () => {
@@ -1545,22 +1857,154 @@ export function ProcessMappingBoard({ activeProject = null, onBack }: { activePr
   };
 
   const handleCreateNewProcess = () => {
+    setNewProcessForm({
+      name: `Processo Comercial ${processes.length + 1}`,
+      companyName: '',
+      responsibleName: '',
+      companyLogo: '',
+      mode: 'suite'
+    });
+    setShowNewProcessModal(true);
+  };
+
+  const handleNewLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      alert('Selecione uma imagem de logo de até 2 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setNewProcessForm((prev) => ({ ...prev, companyLogo: reader.result as string }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleConfirmCreateNewProcess = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = newProcessForm.name.trim() || `Processo ${processes.length + 1}`;
+    const trimmedCompany = newProcessForm.companyName.trim();
+    const trimmedResponsible = newProcessForm.responsibleName.trim();
     const newId = `process-${Date.now()}`;
+
+    const defaultSteps = [
+      { title: 'Entrada e Triagem', owner: trimmedResponsible || 'Responsável', time: '1 dia', status: 'OK', color: '#18c8df', items: ['Passo preliminar', 'Revisar requisitos'] },
+      { title: 'Entrega Final', owner: trimmedResponsible || 'Responsável', time: '2 dias', status: 'Novo', color: '#22c55e', items: ['Validação', 'Entrega finalizada'] }
+    ];
+    const defaultLanes = [{ area: 'Área Responsável', entries: ['Entrada e Triagem', 'Entrega Final'], color: '#18c8df' }];
+
+    const diagrams: BpmnDiagram[] =
+      newProcessForm.mode === 'suite'
+        ? BPMN_TEMPLATES.map((tpl) => ({
+            ...cloneBpmnDiagram(tpl),
+            id: `${newId}-${tpl.id}`,
+            companyName: trimmedCompany || undefined,
+            responsibleName: trimmedResponsible || undefined,
+            companyLogo: newProcessForm.companyLogo || undefined
+          }))
+        : [
+            {
+              ...createBpmnFromSteps(trimmedName, defaultSteps, defaultLanes, ['O CRM é a fonte oficial. Toda etapa ativa tem responsável, status e próxima ação com prazo.']),
+              id: `${newId}-bpmn-01`,
+              code: 'BPMN-01',
+              title: trimmedName,
+              companyName: trimmedCompany || undefined,
+              responsibleName: trimmedResponsible || undefined,
+              companyLogo: newProcessForm.companyLogo || undefined
+            }
+          ];
+
     const newProcess: ProcessMapping = {
       id: newId,
-      name: `Mapeamento de Processo ${processes.length + 1}`,
-      steps: [
-        { title: 'Entrada e Triagem', owner: 'Responsável', time: '1 dia', status: 'OK', color: '#18c8df', items: ['Passo preliminar', 'Revisar requisitos'] },
-        { title: 'Entrega Final', owner: 'Responsável', time: '2 dias', status: 'Novo', color: '#22c55e', items: ['Validação', 'Entrega finalizada'] }
-      ],
-      swimlanes: [
-        { area: 'Área Padrão', entries: ['Ação Padrão'], color: '#18c8df' }
-      ],
-      actions: ['Revisão periódica do fluxo']
+      name: trimmedCompany ? `${trimmedCompany} — ${trimmedName}` : trimmedName,
+      companyName: trimmedCompany || undefined,
+      responsibleName: trimmedResponsible || undefined,
+      companyLogo: newProcessForm.companyLogo || undefined,
+      steps: defaultSteps,
+      swimlanes: defaultLanes,
+      actions: [diagrams[0].controlsText],
+      diagrams
     };
     const newList = [...processes, newProcess];
     persistProcesses(newList);
     setActiveProcessId(newId);
+    setActiveDiagramId(diagrams[0].id);
+    setViewMode('bpmn');
+    setShowNewProcessModal(false);
+  };
+
+  const handleOpenNewBpmnModal = () => {
+    const nextNum = String(boardDiagrams.length).padStart(2, '0');
+    setNewBpmnForm({
+      code: `BPMN-${nextNum}`,
+      title: `Novo Fluxo ${boardDiagrams.length + 1}`,
+      baseTemplateId: 'blank'
+    });
+    setShowNewBpmnModal(true);
+  };
+
+  const handleConfirmAddBpmn = (e: React.FormEvent) => {
+    e.preventDefault();
+    const newBpmnId = `${board.id}-bpmn-${Date.now()}`;
+    const trimmedCode = newBpmnForm.code.trim() || `BPMN-${String(boardDiagrams.length).padStart(2, '0')}`;
+    const trimmedTitle = newBpmnForm.title.trim() || `Fluxo ${boardDiagrams.length + 1}`;
+    const baseTpl = BPMN_TEMPLATES.find((t) => t.id === newBpmnForm.baseTemplateId);
+
+    const created: BpmnDiagram = baseTpl
+      ? {
+          ...cloneBpmnDiagram(baseTpl),
+          id: newBpmnId,
+          code: trimmedCode,
+          title: trimmedTitle,
+          companyName: board.companyName,
+          responsibleName: board.responsibleName,
+          companyLogo: board.companyLogo,
+          pageLabel: `${String(boardDiagrams.length + 1).padStart(2, '0')} / ${String(boardDiagrams.length + 1).padStart(2, '0')}`
+        }
+      : {
+          ...createBpmnFromSteps(
+            trimmedTitle,
+            [
+              { title: 'Recebimento / Início', owner: board.responsibleName || 'Responsável', time: '1 dia', status: 'OK', items: ['Registrar no CRM'] },
+              { title: 'Execução / Validação', owner: board.responsibleName || 'Responsável', time: '2 dias', status: 'OK', items: ['Conferir checklist'] }
+            ],
+            [{ area: 'Equipe Responsável', entries: [] }],
+            ['O CRM é a fonte oficial. Toda etapa ativa tem responsável, status e próxima ação com prazo.']
+          ),
+          id: newBpmnId,
+          code: trimmedCode,
+          title: trimmedTitle,
+          companyName: board.companyName,
+          responsibleName: board.responsibleName,
+          companyLogo: board.companyLogo,
+          pageLabel: `${String(boardDiagrams.length + 1).padStart(2, '0')} / ${String(boardDiagrams.length + 1).padStart(2, '0')}`
+        };
+
+    const updated = processes.map((p) => {
+      if (p.id !== board.id) return p;
+      return { ...p, diagrams: [...boardDiagrams, created] };
+    });
+    persistProcesses(updated);
+    setActiveDiagramId(newBpmnId);
+    setViewMode('bpmn');
+    setShowNewBpmnModal(false);
+  };
+
+  const handleDeleteDiagram = (diagramId: string) => {
+    if (boardDiagrams.length <= 1) {
+      alert('O processo precisa manter pelo menos 1 diagrama BPMN.');
+      return;
+    }
+    if (!confirm('Deseja remover este diagrama BPMN do processo?')) return;
+    const remaining = boardDiagrams.filter((d) => d.id !== diagramId);
+    const updated = processes.map((p) => (p.id === board.id ? { ...p, diagrams: remaining } : p));
+    persistProcesses(updated);
+    if (activeBpmn.id === diagramId) {
+      setActiveDiagramId(remaining[0].id);
+    }
   };
 
   const handleDeleteProcess = (id: string) => {
@@ -1573,6 +2017,9 @@ export function ProcessMappingBoard({ activeProject = null, onBack }: { activePr
     persistProcesses(newList);
     if (activeProcessId === id) {
       setActiveProcessId(newList[0].id);
+      if (newList[0].diagrams?.[0]?.id) {
+        setActiveDiagramId(newList[0].diagrams[0].id);
+      }
     }
   };
 
@@ -1632,6 +2079,10 @@ export function ProcessMappingBoard({ activeProject = null, onBack }: { activePr
   const handleExportPDF = () => {
     setIsExportingPDF(true);
     try {
+      if (viewMode === 'bpmn') {
+        exportBpmnDiagramToPdf(activeBpmn, true);
+        return;
+      }
       const pdf = new jsPDF('p', 'mm', 'a4');
       const margin = 15;
       
@@ -1905,77 +2356,212 @@ export function ProcessMappingBoard({ activeProject = null, onBack }: { activePr
         </div>
       }
     >
-      {/* Active Process Selector and Rename bar */}
-      <div className="rounded-lg border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.88)] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex flex-1 items-center gap-3 min-w-0">
-          <span className="text-xs font-bold text-[var(--crm-muted)] whitespace-nowrap">Processo Ativo:</span>
-          {isEditingName ? (
-            <div className="flex items-center gap-2 flex-1 max-w-md">
-              <input
-                autoFocus
-                value={editedName}
-                onChange={(e) => setEditedName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleRenameProcess();
-                  if (e.key === 'Escape') setIsEditingName(false);
-                }}
-                className="flex-1 rounded-md border border-[#2563eb] bg-transparent px-2.5 py-1.5 text-sm font-semibold text-[var(--crm-ink)] outline-none"
-              />
+      {/* Seletor exclusivo de Empresa / Processo */}
+      <div className="rounded-xl border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.88)] p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-black uppercase tracking-wider text-[var(--crm-muted)]">
+            Empresas / Processos ({processes.length}) — selecione para exibir apenas o processo da empresa
+          </span>
+          <div className="flex items-center rounded-md border border-[var(--crm-border)] bg-transparent p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('bpmn')}
+              className={`rounded px-2.5 py-1 text-xs font-bold transition-colors ${viewMode === 'bpmn' ? 'bg-[#0f2744] text-white' : 'text-[var(--crm-muted)] hover:text-[var(--crm-ink)]'}`}
+            >
+              Diagrama BPMN
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`rounded px-2.5 py-1 text-xs font-bold transition-colors ${viewMode === 'cards' ? 'bg-[#2563eb] text-white' : 'text-[var(--crm-muted)] hover:text-[var(--crm-ink)]'}`}
+            >
+              Etapas e Controles
+            </button>
+          </div>
+        </div>
+
+        {/* Cards de seleção rápida por Empresa / Processo */}
+        <div className="flex flex-wrap gap-2">
+          {processes.map((proc) => {
+            const isSelected = proc.id === board.id;
+            const count = proc.diagrams?.length || 1;
+            return (
               <button
-                type="button"
-                onClick={handleRenameProcess}
-                className="rounded-md bg-[#2563eb] text-[rgb(var(--crm-ink-rgb)_/_1)] font-bold px-3 py-1.5 text-xs hover:bg-[#1d4ed8]"
-              >
-                Salvar
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsEditingName(false)}
-                className="rounded-md bg-[rgb(var(--crm-surface-rgb)_/_1)] text-[var(--crm-ink)] px-3 py-1.5 text-xs hover:bg-[rgb(var(--crm-surface-rgb)_/_1)]"
-              >
-                Cancelar
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 min-w-0">
-              <select
-                value={activeProcessId}
-                onChange={(e) => {
-                  setActiveProcessId(e.target.value);
-                  setIsEditingName(false);
-                }}
-                className="bg-transparent border border-[var(--crm-border)] rounded-md text-sm px-3 py-1.5 font-bold text-[var(--crm-ink)] outline-none max-w-[280px]"
-              >
-                {processes.map(p => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-              <button
+                key={proc.id}
                 type="button"
                 onClick={() => {
-                  setIsEditingName(true);
-                  setEditedName(board.name);
+                  setActiveProcessId(proc.id);
+                  const firstDiag = proc.diagrams?.[0]?.id;
+                  if (firstDiag) setActiveDiagramId(firstDiag);
+                  setIsEditingName(false);
                 }}
-                className="p-2 rounded hover:bg-[var(--crm-surface)] text-[var(--crm-muted)] hover:text-[var(--crm-ink)] transition-colors"
-                title="Editar nome do processo"
+                className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-all ${
+                  isSelected
+                    ? 'border-[#2563eb] bg-[#0f2744] text-white shadow-md'
+                    : 'border-[var(--crm-border)] bg-[var(--crm-surface)]/50 text-[var(--crm-ink)] hover:border-[#2563eb]/60'
+                }`}
               >
-                <Pencil className="w-3.5 h-3.5" />
+                {proc.companyLogo ? (
+                  <img src={proc.companyLogo} alt={proc.companyName || proc.name} className="h-7 w-7 rounded bg-white object-contain p-0.5 flex-shrink-0" />
+                ) : (
+                  <span className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded text-xs font-black ${isSelected ? 'bg-[#2563eb] text-white' : 'bg-[#2563eb]/15 text-[#38bdf8]'}`}>
+                    {(proc.companyName || proc.name).slice(0, 2).toUpperCase()}
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-black truncate max-w-[200px]">
+                    {proc.companyName || proc.name}
+                  </div>
+                  <div className={`text-[10px] truncate max-w-[200px] ${isSelected ? 'text-slate-300' : 'text-[var(--crm-muted)]'}`}>
+                    {proc.companyName ? proc.name.replace(`${proc.companyName} — `, '') : 'Processo'} • {count} BPMN{count > 1 ? 's' : ''}
+                  </div>
+                </div>
               </button>
-              <button
-                type="button"
-                onClick={() => handleDeleteProcess(activeProcessId)}
-                className="p-2 rounded hover:bg-[#ef4444]/15 text-[var(--crm-muted)] hover:text-red-700 dark:hover:text-red-400 transition-colors"
-                title="Excluir mapeamento de processo"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
+            );
+          })}
         </div>
-        <div className="text-xs text-[var(--crm-muted)] leading-tight">
-          Sempre clique em <span className="text-emerald-700 dark:text-emerald-400 font-bold">Salvar Processo</span> para manter suas modificações persistentes.
+
+        {/* Cartão exclusivo da Empresa / Processo selecionado */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-lg border border-[#1d5d8c]/40 bg-gradient-to-r from-[#0f2744]/85 to-[#0f2744]/50 p-4 text-white">
+          <div className="flex items-center gap-4 min-w-0">
+            {board.companyLogo ? (
+              <div className="h-14 w-14 flex-shrink-0 rounded-lg bg-white p-1.5 shadow flex items-center justify-center">
+                <img src={board.companyLogo} alt={board.companyName || board.name} className="max-h-full max-w-full object-contain" />
+              </div>
+            ) : (
+              <div className="h-14 w-14 flex-shrink-0 rounded-lg bg-white/10 border border-white/20 flex items-center justify-center text-lg font-black text-[#7db3db]">
+                {(board.companyName || board.name).slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#7db3db]">
+                {board.companyName || 'Processo Selecionado'}
+              </div>
+              {isEditingName ? (
+                <div className="mt-1 flex items-center gap-2">
+                  <input
+                    autoFocus
+                    value={editedName}
+                    onChange={(e) => setEditedName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleRenameProcess();
+                      if (e.key === 'Escape') setIsEditingName(false);
+                    }}
+                    className="rounded border border-[#38bdf8] bg-slate-900/80 px-2.5 py-1 text-sm font-bold text-white outline-none"
+                  />
+                  <button type="button" onClick={handleRenameProcess} className="rounded bg-[#2563eb] px-2.5 py-1 text-xs font-bold text-white">
+                    Salvar
+                  </button>
+                  <button type="button" onClick={() => setIsEditingName(false)} className="rounded bg-white/10 px-2.5 py-1 text-xs text-slate-200">
+                    Cancelar
+                  </button>
+                </div>
+              ) : (
+                <h2 className="text-lg font-black text-white truncate">
+                  {board.companyName ? board.name.replace(`${board.companyName} — `, '') : board.name}
+                </h2>
+              )}
+              <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-300">
+                {board.responsibleName && (
+                  <span>Responsável: <strong className="text-white">{board.responsibleName}</strong></span>
+                )}
+                <span>•</span>
+                <span><strong>{boardDiagrams.length}</strong> diagrama{boardDiagrams.length > 1 ? 's' : ''} BPMN</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditingName(true);
+                setEditedName(board.name);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
+            >
+              <Pencil className="w-3.5 h-3.5" /> Renomear
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDeleteProcess(activeProcessId)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-400/30 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-red-200 hover:bg-red-500/25"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Excluir Processo
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Barra de BPMNs do Processo Ativo (um processo pode ter vários BPMNs) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.6)] px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--crm-muted)] mr-1">
+            BPMNs ({boardDiagrams.length}):
+          </span>
+          {boardDiagrams.map((diag) => {
+            const isActive = diag.id === activeBpmn.id;
+            return (
+              <div key={diag.id} className="inline-flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setActiveDiagramId(diag.id)}
+                  className={`rounded-md border px-2.5 py-1 text-xs font-bold transition-colors ${
+                    isActive
+                      ? 'border-[#1d5d8c] bg-[#0f2744] text-white shadow-sm'
+                      : 'border-[var(--crm-border)] bg-transparent text-[var(--crm-muted)] hover:border-[#1d5d8c]/60 hover:text-[var(--crm-ink)]'
+                  }`}
+                  title={`${diag.code} | ${diag.title}`}
+                >
+                  {diag.code}
+                </button>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            onClick={handleOpenNewBpmnModal}
+            className="inline-flex items-center gap-1 rounded-md border border-dashed border-[#2563eb]/60 bg-[#2563eb]/10 px-2.5 py-1 text-xs font-bold text-[#38bdf8] hover:bg-[#2563eb]/20"
+          >
+            <Plus className="h-3.5 w-3.5" /> Novo BPMN
+          </button>
+        </div>
+        <div className="flex items-center gap-2">
+          {boardDiagrams.length > 1 && (
+            <button
+              type="button"
+              onClick={() => handleDeleteDiagram(activeBpmn.id)}
+              className="inline-flex items-center gap-1 rounded-md border border-red-500/30 px-2.5 py-1 text-xs font-bold text-red-400 hover:bg-red-500/10"
+              title="Excluir este BPMN do processo"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Excluir {activeBpmn.code}
+            </button>
+          )}
+          {boardDiagrams.length > 1 && (
+            <button
+              type="button"
+              onClick={() => exportAllBpmnDiagramsToPdf(board.name, boardDiagrams, {
+                companyName: board.companyName,
+                responsibleName: board.responsibleName,
+                companyLogo: board.companyLogo
+              })}
+              className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs font-bold text-cyan-400 hover:bg-cyan-500/20"
+            >
+              <FileDown className="h-3.5 w-3.5" /> PDF Completo ({boardDiagrams.length})
+            </button>
+          )}
+        </div>
+      </div>
+
+      {viewMode === 'bpmn' ? (
+        <BpmnProcessDiagram
+          diagram={activeBpmn}
+          onChange={updateActiveBpmn}
+          onSelectLinkedCode={handleSelectLinkedCode}
+          onResetToTemplate={BPMN_TEMPLATES.some((t) => t.id === activeBpmn.id || t.code === activeBpmn.code) ? handleResetTemplate : undefined}
+        />
+      ) : (
+        <>
 
       <section className="grid gap-4 md:grid-cols-4">
         {[
@@ -1986,9 +2572,9 @@ export function ProcessMappingBoard({ activeProject = null, onBack }: { activePr
         ].map(item => {
           const Icon = item.icon;
           return (
-            <div key={item.label} className="rounded-lg border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.88)] p-4">
-              <Icon className="mb-4 h-5 w-5" style={{ color: item.tone }} />
-              <p className="text-3xl font-black text-[rgb(var(--crm-ink-rgb)_/_1)]">{item.value}</p>
+            <div key={item.label} className="nex-stat-surface rounded-lg border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.88)] p-4">
+              <Icon className="mb-4 h-5 w-5" style={{ color: item.tone }}  data-stat-icon/>
+              <p className="text-3xl font-black text-[rgb(var(--crm-ink-rgb)_/_1)]" data-stat-value>{item.value}</p>
               <p className="mt-1 text-xs font-bold uppercase tracking-wide text-[var(--crm-muted)]">{item.label}</p>
             </div>
           );
@@ -2145,146 +2731,199 @@ export function ProcessMappingBoard({ activeProject = null, onBack }: { activePr
           </div>
         </div>
       </section>
-    </BoardShell>
-  );
-}
-
-function ProductBrainstormBoard({ onBack }: { onBack: () => void }) {
-  const [board, setBoard] = useState(() => loadBoard('pm-product-brainstorm-board', PRODUCT_DEFAULT_BOARD));
-  const averageScore = board.ideas.length ? Math.round(board.ideas.reduce((sum, idea) => sum + Number(idea.score || 0), 0) / board.ideas.length) : 0;
-  const personas = new Set(board.ideas.map(idea => idea.cluster).filter(Boolean)).size;
-
-  useEffect(() => {
-    window.localStorage.setItem('pm-product-brainstorm-board', JSON.stringify(board));
-  }, [board]);
-
-  const updateIdea = (index: number, patch: Partial<ProductIdea>) => {
-    setBoard(current => ({
-      ...current,
-      ideas: current.ideas.map((idea, ideaIndex) => ideaIndex === index ? { ...idea, ...patch } : idea)
-    }));
-  };
-
-  const updateMatrix = (index: number, patch: Partial<MatrixQuadrant>) => {
-    setBoard(current => ({
-      ...current,
-      matrix: current.matrix.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item)
-    }));
-  };
-
-  const updateRoadmap = (index: number, patch: Partial<RoadmapWave>) => {
-    setBoard(current => ({
-      ...current,
-      roadmap: current.roadmap.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item)
-    }));
-  };
-
-  return (
-    <BoardShell
-      title="Brainstorming de Produto"
-      subtitle="Organize hipóteses, ideias, dores, oportunidades e priorização para transformar colaboração em roadmap."
-      icon={Lightbulb}
-      onBack={onBack}
-      actions={
-        <>
-          <button type="button" onClick={() => setBoard(current => ({ ...current, ideas: [...current.ideas, { title: 'Nova ideia', cluster: 'Oportunidade', score: 70, color: '#22c55e' }] }))} className={boardActionButtonClass}>
-            <Plus className="h-4 w-4" />
-            Ideia
-          </button>
-          <button type="button" onClick={() => setBoard(cloneBoard(PRODUCT_DEFAULT_BOARD))} className={boardActionButtonClass}>
-            <RotateCcw className="h-4 w-4" />
-            Restaurar
-          </button>
         </>
-      }
-    >
-      <section className="grid gap-4 md:grid-cols-4">
-        {[
-          { icon: Lightbulb, label: 'Ideias', value: String(board.ideas.length), tone: '#f6b40b' },
-          { icon: Users, label: 'Clusters', value: String(personas), tone: '#18c8df' },
-          { icon: Gauge, label: 'Score médio', value: String(averageScore), tone: '#22c55e' },
-          { icon: Layers3, label: 'Roadmap', value: `${board.roadmap.length} ondas`, tone: '#2563eb' }
-        ].map(item => {
-          const Icon = item.icon;
-          return (
-            <div key={item.label} className="rounded-lg border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.88)] p-4">
-              <Icon className="mb-4 h-5 w-5" style={{ color: item.tone }} />
-              <p className="text-3xl font-black text-[rgb(var(--crm-ink-rgb)_/_1)]">{item.value}</p>
-              <p className="mt-1 text-xs font-bold uppercase tracking-wide text-[var(--crm-muted)]">{item.label}</p>
-            </div>
-          );
-        })}
-      </section>
+      )}
 
-      <section className="grid gap-4 lg:grid-cols-[.95fr_1.05fr]">
-        <div className="rounded-lg border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.88)] p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-xl font-black text-[rgb(var(--crm-ink-rgb)_/_1)]">Banco de ideias</h2>
-            <span className="rounded-full border border-[#22c55e]/35 bg-[#22c55e]/10 px-3 py-1 text-xs font-black text-[#5ee2a0]">Priorizado</span>
-          </div>
-          <div className="space-y-3">
-            {board.ideas.map((idea, index) => (
-              <div key={`${idea.title}-${index}`} className="rounded-lg border border-[var(--crm-border)] bg-transparent p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <input value={idea.title} onChange={event => updateIdea(index, { title: event.target.value })} className={editableInputClass} />
-                    <input value={idea.cluster} onChange={event => updateIdea(index, { cluster: event.target.value })} className={editableSmallInputClass} />
-                  </div>
-                  <input type="number" min="0" max="100" value={idea.score} onChange={event => updateIdea(index, { score: Number(event.target.value) })} className="w-16 rounded-full border border-transparent px-2.5 py-1 text-center text-xs font-black outline-none focus:border-[#2563eb]" style={{ color: idea.color, backgroundColor: `${idea.color}16` }} />
-                  <button type="button" onClick={() => setBoard(current => ({ ...current, ideas: current.ideas.filter((_, ideaIndex) => ideaIndex !== index) }))} className={dangerIconButtonClass} title="Remover ideia">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-                <div className="mt-4 h-2 overflow-hidden rounded-full bg-[var(--crm-border)]">
-                  <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, Number(idea.score || 0)))}%`, background: `linear-gradient(90deg, ${idea.color}, #f6b40b)` }} />
-                </div>
+      {showNewProcessModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleConfirmCreateNewProcess}
+            className="w-full max-w-lg rounded-xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-6 shadow-2xl space-y-4 text-[var(--crm-ink)]"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--crm-border)] pb-3">
+              <div>
+                <h3 className="text-lg font-black">Novo Processo da Empresa</h3>
+                <p className="text-xs text-[var(--crm-muted)]">Um processo pode conter vários diagramas BPMN. Informe a empresa, responsável e logo.</p>
               </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.88)] p-5">
-          <h2 className="text-xl font-black text-[rgb(var(--crm-ink-rgb)_/_1)]">Matriz impacto x esforço</h2>
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {board.matrix.map((item, index) => (
-              <div key={`${item.quadrant}-${index}`} className="min-h-[150px] rounded-lg border border-[var(--crm-border)] bg-transparent p-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <input value={item.quadrant} onChange={event => updateMatrix(index, { quadrant: event.target.value })} className="min-w-0 flex-1 bg-transparent text-sm font-black text-[var(--crm-ink)] outline-none focus:text-[rgb(var(--crm-ink-rgb)_/_1)]" />
-                  <Wand2 className="h-4 w-4" style={{ color: item.color }} />
-                </div>
-                <input value={item.hint} onChange={event => updateMatrix(index, { hint: event.target.value })} className="mb-4 w-full bg-transparent text-xs font-semibold text-[var(--crm-muted)] outline-none focus:text-[var(--crm-ink)]" />
-                <div className="space-y-2">
-                  {item.ideas.map((idea, ideaIndex) => (
-                    <input key={`${idea}-${ideaIndex}`} value={idea} onChange={event => updateMatrix(index, { ideas: item.ideas.map((current, currentIndex) => currentIndex === ideaIndex ? event.target.value : current) })} className="w-full rounded-md border px-3 py-2 text-xs font-bold text-[var(--crm-ink)] outline-none focus:border-[#2563eb]" style={{ borderColor: `${item.color}33`, backgroundColor: `${item.color}10` }} />
-                  ))}
-                  <button type="button" onClick={() => updateMatrix(index, { ideas: [...item.ideas, 'Nova hipótese'] })} className="text-xs font-black text-[#18c8df] hover:text-[#5ee2a0]">
-                    + Hipótese
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="rounded-lg border border-[var(--crm-border)] bg-[rgb(var(--crm-surface-2-rgb)/0.88)] p-5">
-        <h2 className="text-xl font-black text-[rgb(var(--crm-ink-rgb)_/_1)]">Roadmap sugerido</h2>
-        <div className="mt-5 grid gap-4 lg:grid-cols-3">
-          {board.roadmap.map((item, index) => (
-            <div key={`${item.wave}-${index}`} className="rounded-lg border border-[var(--crm-border)] bg-transparent p-4">
-              <input value={item.wave} onChange={event => updateRoadmap(index, { wave: event.target.value })} className="w-28 rounded-full border border-transparent px-3 py-1 text-[11px] font-black uppercase tracking-wide outline-none focus:border-[#2563eb]" style={{ color: item.color, backgroundColor: `${item.color}14` }} />
-              <input value={item.title} onChange={event => updateRoadmap(index, { title: event.target.value })} className="mt-4 w-full bg-transparent text-base font-black text-[var(--crm-ink)] outline-none focus:text-[rgb(var(--crm-ink-rgb)_/_1)]" />
-              <textarea value={item.text} onChange={event => updateRoadmap(index, { text: event.target.value })} rows={3} className={`${editableTextAreaClass} mt-2`} />
-              <button type="button" onClick={() => setBoard(current => ({ ...current, roadmap: current.roadmap.filter((_, roadmapIndex) => roadmapIndex !== index) }))} className="mt-3 text-xs font-black text-[rgb(var(--crm-muted-rgb)_/_1)] hover:text-[#ef4444]">
-                Remover onda
+              <button
+                type="button"
+                onClick={() => setShowNewProcessModal(false)}
+                className="rounded p-1 text-[var(--crm-muted)] hover:text-[var(--crm-ink)]"
+              >
+                ✕
               </button>
             </div>
-          ))}
-          <button type="button" onClick={() => setBoard(current => ({ ...current, roadmap: [...current.roadmap, { wave: 'Nova onda', title: 'Nova entrega', text: 'Descreva a próxima entrega do roadmap.', color: '#18c8df' }] }))} className="min-h-[170px] rounded-lg border border-dashed border-[var(--crm-border)] bg-transparent p-4 text-sm font-black text-[#18c8df] transition-colors hover:border-[#18c8df] hover:text-[#5ee2a0]">
-            + Nova onda
-          </button>
+
+            <div>
+              <label className="block text-xs font-bold text-[var(--crm-muted)] mb-1">Nome do Processo *</label>
+              <input
+                required
+                value={newProcessForm.name}
+                onChange={(e) => setNewProcessForm((p) => ({ ...p, name: e.target.value }))}
+                placeholder="Ex: Operação Comercial & Implantação"
+                className="w-full rounded-md border border-[var(--crm-border)] bg-transparent px-3 py-2 text-sm font-semibold outline-none focus:border-[#2563eb]"
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-bold text-[var(--crm-muted)] mb-1">Nome da Empresa *</label>
+                <input
+                  required
+                  value={newProcessForm.companyName}
+                  onChange={(e) => setNewProcessForm((p) => ({ ...p, companyName: e.target.value }))}
+                  placeholder="Ex: Empresa Cliente Ltda"
+                  className="w-full rounded-md border border-[var(--crm-border)] bg-transparent px-3 py-2 text-sm outline-none focus:border-[#2563eb]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[var(--crm-muted)] mb-1">Nome do Responsável *</label>
+                <input
+                  required
+                  value={newProcessForm.responsibleName}
+                  onChange={(e) => setNewProcessForm((p) => ({ ...p, responsibleName: e.target.value }))}
+                  placeholder="Ex: Carlos Horst"
+                  className="w-full rounded-md border border-[var(--crm-border)] bg-transparent px-3 py-2 text-sm outline-none focus:border-[#2563eb]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[var(--crm-muted)] mb-1">Estrutura inicial de BPMNs</label>
+              <select
+                value={newProcessForm.mode}
+                onChange={(e) => setNewProcessForm((p) => ({ ...p, mode: e.target.value as 'suite' | 'blank' }))}
+                className="w-full rounded-md border border-[var(--crm-border)] bg-[var(--crm-surface)] px-3 py-2 text-sm outline-none focus:border-[#2563eb]"
+              >
+                <option value="suite">Conjunto Completo (BPMN-00 a BPMN-07 editáveis)</option>
+                <option value="blank">Começar com 1 BPMN em branco (e adicionar depois)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[var(--crm-muted)] mb-1.5">Logo da Empresa (PNG/JPG/SVG)</label>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#2563eb]/40 bg-[#2563eb]/10 px-3 py-2 text-xs font-bold text-[#38bdf8] hover:bg-[#2563eb]/20">
+                  <Upload className="h-4 w-4" />
+                  {newProcessForm.companyLogo ? 'Trocar Logo' : 'Selecionar Logo'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    onChange={handleNewLogoUpload}
+                    className="hidden"
+                  />
+                </label>
+                {newProcessForm.companyLogo && (
+                  <div className="flex items-center gap-2">
+                    <img
+                      src={newProcessForm.companyLogo}
+                      alt="Preview Logo"
+                      className="h-10 w-10 rounded border border-[var(--crm-border)] bg-white object-contain p-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setNewProcessForm((p) => ({ ...p, companyLogo: '' }))}
+                      className="text-xs font-semibold text-red-400 hover:underline"
+                    >
+                      Remover
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[var(--crm-border)] pt-3">
+              <button
+                type="button"
+                onClick={() => setShowNewProcessModal(false)}
+                className="rounded-md border border-[var(--crm-border)] px-4 py-2 text-xs font-bold text-[var(--crm-muted)] hover:text-[var(--crm-ink)]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="rounded-md bg-[#2563eb] px-4 py-2 text-xs font-bold text-white hover:bg-[#1d4ed8]"
+              >
+                Criar Processo
+              </button>
+            </div>
+          </form>
         </div>
-      </section>
+      )}
+
+      {showNewBpmnModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleConfirmAddBpmn}
+            className="w-full max-w-md rounded-xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-6 shadow-2xl space-y-4 text-[var(--crm-ink)]"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--crm-border)] pb-3">
+              <div>
+                <h3 className="text-lg font-black">Adicionar BPMN ao Processo</h3>
+                <p className="text-xs text-[var(--crm-muted)]">{board.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewBpmnModal(false)}
+                className="rounded p-1 text-[var(--crm-muted)] hover:text-[var(--crm-ink)]"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-bold text-[var(--crm-muted)] mb-1">Código</label>
+                <input
+                  required
+                  value={newBpmnForm.code}
+                  onChange={(e) => setNewBpmnForm((p) => ({ ...p, code: e.target.value }))}
+                  className="w-full rounded-md border border-[var(--crm-border)] bg-transparent px-3 py-2 text-sm font-bold outline-none focus:border-[#2563eb]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-[var(--crm-muted)] mb-1">Título do BPMN *</label>
+                <input
+                  required
+                  value={newBpmnForm.title}
+                  onChange={(e) => setNewBpmnForm((p) => ({ ...p, title: e.target.value }))}
+                  placeholder="Ex: Pós-venda e Renovação"
+                  className="w-full rounded-md border border-[var(--crm-border)] bg-transparent px-3 py-2 text-sm font-semibold outline-none focus:border-[#2563eb]"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[var(--crm-muted)] mb-1">Modelo Base</label>
+              <select
+                value={newBpmnForm.baseTemplateId}
+                onChange={(e) => setNewBpmnForm((p) => ({ ...p, baseTemplateId: e.target.value }))}
+                className="w-full rounded-md border border-[var(--crm-border)] bg-[var(--crm-surface)] px-3 py-2 text-sm outline-none focus:border-[#2563eb]"
+              >
+                <option value="blank">Em branco (Início → Atividades → Fim)</option>
+                {BPMN_TEMPLATES.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    Copiar de {tpl.code} | {tpl.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[var(--crm-border)] pt-3">
+              <button
+                type="button"
+                onClick={() => setShowNewBpmnModal(false)}
+                className="rounded-md border border-[var(--crm-border)] px-4 py-2 text-xs font-bold text-[var(--crm-muted)] hover:text-[var(--crm-ink)]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="rounded-md bg-[#2563eb] px-4 py-2 text-xs font-bold text-white hover:bg-[#1d4ed8]"
+              >
+                Adicionar BPMN
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </BoardShell>
   );
 }

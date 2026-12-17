@@ -63,7 +63,7 @@ interface ProposalDisplayData {
 
 const DEFAULT_COVER_BG =
   'https://st4.depositphotos.com/1025323/27146/i/450/depositphotos_271460380-stock-photo-perspectives-of-virtual-world.jpg';
-const DOUBLE_OFFICIAL_COVER_BG = '/proposal-templates/double/cover.webp';
+const DOUBLE_OFFICIAL_COVER_BG = '/proposal-templates/double/cover-official.png';
 
 export const CommercialProposalView: React.FC<CommercialProposalViewProps> = ({
   initialProposalId,
@@ -73,7 +73,7 @@ export const CommercialProposalView: React.FC<CommercialProposalViewProps> = ({
   const { proposals, loading } = useProposalsApi();
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(initialProposalId || null);
   const [activeTab, setActiveTab] = useState<'document' | 'presentation'>('document');
-  const [coverBgType, setCoverBgType] = useState<'simulator' | 'double_official'>('simulator');
+  const [coverBgType, setCoverBgType] = useState<'simulator' | 'double_official'>('double_official');
   const [zoomScale, setZoomScale] = useState<number>(1);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);

@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 
 import PageHeader from '../components/PageHeader';
-import AnimatedStats from '../components/AnimatedStats';
+import DashboardKPICard from '../components/DashboardKPICard';
 import GradientCard from '../components/GradientCard';
 import Modal from '../components/Modal';
 import { normalizeClientType } from '../utils/businessModel';
@@ -226,6 +226,8 @@ export default function LeadManagement() {
 
   const [newProspectionEntry, setNewProspectionEntry] = useState('');
   const [savingProspection, setSavingProspection] = useState(false);
+  const [currentLeadPage, setCurrentLeadPage] = useState(1);
+  const LEADS_PAGE_SIZE = 20;
 
   const addProspectionEntry = async () => {
     const text = newProspectionEntry.trim();
@@ -1130,6 +1132,7 @@ export default function LeadManagement() {
               <button type="button" className="crm-btn crm-btn-secondary" onClick={() => {
                 setSearchInput('');
                 setSearchTerm('');
+                setCurrentLeadPage(1);
               }}>
                 <X className="h-4 w-4" />
                 Limpar
@@ -1181,7 +1184,7 @@ export default function LeadManagement() {
         <div className={compactB2B ? 'space-y-4' : 'space-y-8'}>
           {/* Estatísticas de Lead Scoring */}
           <div className={compactB2B ? 'grid grid-cols-2 xl:grid-cols-4 gap-3' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6'}>
-            <AnimatedStats
+            <DashboardKPICard
               size={compactB2B ? 'dense' : 'default'}
               title="Hot Leads"
               value={leadStats.hotLeads || 0}
@@ -1191,7 +1194,7 @@ export default function LeadManagement() {
               trend={{ direction: 'up', value: '+12% esta semana' }}
             />
             
-            <AnimatedStats
+            <DashboardKPICard
               size={compactB2B ? 'dense' : 'default'}
               title="Warm Leads"
               value={leadStats.warmLeads || 0}
@@ -1201,7 +1204,7 @@ export default function LeadManagement() {
               trend={{ direction: 'up', value: '+8% esta semana' }}
             />
             
-            <AnimatedStats
+            <DashboardKPICard
               size={compactB2B ? 'dense' : 'default'}
               title="Cold Leads"
               value={leadStats.coldLeads || 0}
@@ -1211,7 +1214,7 @@ export default function LeadManagement() {
               trend={{ direction: 'down', value: '-3% esta semana' }}
             />
             
-            <AnimatedStats
+            <DashboardKPICard
               size={compactB2B ? 'dense' : 'default'}
               title="Low Priority"
               value={leadStats.lowPriority || 0}
@@ -1291,7 +1294,7 @@ export default function LeadManagement() {
               {[...filteredCompanies]
                 .filter((company) => company.status === 'LEAD')
                 .sort((a, b) => b.leadScore - a.leadScore)
-                .slice(0, 20)
+                .slice((currentLeadPage - 1) * LEADS_PAGE_SIZE, currentLeadPage * LEADS_PAGE_SIZE)
                 .map(company => (
                 <div 
                   key={company.id}
@@ -1306,7 +1309,7 @@ export default function LeadManagement() {
                   }}
                   className={`crm-card flex items-center justify-between p-4 hover:shadow-md dark:hover:shadow-soft-xl transition-all duration-200 ${company.status === 'LEAD' ? 'cursor-pointer hover:border-[rgb(var(--crm-accent-rgb)_/_0.45)]' : ''}`}
                 >
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0 mr-4">
                     <div className="flex items-center gap-3 mb-2">
                       <h3 className="text-lg font-semibold text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)]">
                         {company.name}
@@ -1325,27 +1328,38 @@ export default function LeadManagement() {
                     </div>
                     
                     <div className="flex items-center gap-4 text-sm text-[rgb(var(--crm-muted-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)]">
-                      <span className="flex items-center gap-1">
+                      <span className="flex items-center gap-1 shrink-0">
                         <Target className="w-4 h-4" />
                         {company.opportunities?.length || 0} oportunidades
                       </span>
-                      <span className="flex items-center gap-1">
+                      <span className="flex items-center gap-1 shrink-0">
                         <Users className="w-4 h-4" />
                         {company.contacts?.length || 0} contatos
                       </span>
-                      <span className="flex items-center gap-1">
+                      <span className="flex items-center gap-1 shrink-0">
                         <Calendar className="w-4 h-4" />
                         Entrada: {formatDateBR(company.leadEntryDate || company.createdAt)}
                       </span>
-                      {company.leadNextAction && <span>
-                        Próxima ação: {company.leadNextAction} • {new Date(company.leadNextActionAt).toLocaleString('pt-BR')}
-                      </span>}
                       {company.status === 'LEAD' && (
-                        <span className="font-bold text-[rgb(var(--crm-accent-rgb)_/_0.95)]">
+                        <span className="font-bold text-[rgb(var(--crm-accent-rgb)_/_0.95)] shrink-0">
                           Clique para converter ou No Go
                         </span>
                       )}
                     </div>
+                    {company.leadNextAction && (
+                      <div className="mt-1.5 flex items-center gap-1.5 text-sm min-w-0 overflow-hidden">
+                        <span className="shrink-0 text-[rgb(var(--crm-accent-rgb)_/_0.9)] font-medium">Próxima ação:</span>
+                        <span
+                          className="truncate text-[rgb(var(--crm-muted-rgb)_/_1)]"
+                          title={`${company.leadNextAction} • ${new Date(company.leadNextActionAt).toLocaleString('pt-BR')}`}
+                        >
+                          {company.leadNextAction}
+                        </span>
+                        <span className="shrink-0 text-[rgb(var(--crm-muted-rgb)_/_0.6)] text-xs whitespace-nowrap">
+                          • {new Date(company.leadNextActionAt).toLocaleDateString('pt-BR')}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   
                   {company.status === 'LEAD' && (
@@ -1416,6 +1430,44 @@ export default function LeadManagement() {
                 </div>
               ))}
             </div>
+
+            {/* Paginação */}
+            {(() => {
+              const totalLeads = [...filteredCompanies].filter(c => c.status === 'LEAD').length;
+              const totalPages = Math.ceil(totalLeads / LEADS_PAGE_SIZE);
+              if (totalLeads <= LEADS_PAGE_SIZE) return null;
+              const from = (currentLeadPage - 1) * LEADS_PAGE_SIZE + 1;
+              const to = Math.min(currentLeadPage * LEADS_PAGE_SIZE, totalLeads);
+              return (
+                <div className="flex items-center justify-between pt-4 border-t border-[color:var(--crm-border)]">
+                  <span className="text-sm text-[var(--crm-muted)]">
+                    Mostrando {from} a {to} de {totalLeads} leads
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCurrentLeadPage(p => Math.max(1, p - 1))}
+                      disabled={currentLeadPage === 1}
+                      className="crm-btn crm-btn-secondary px-3 py-1.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Anterior
+                    </button>
+                    <span className="text-sm text-[var(--crm-muted)]">
+                      {currentLeadPage} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentLeadPage(p => Math.min(totalPages, p + 1))}
+                      disabled={currentLeadPage === totalPages}
+                      className="crm-btn crm-btn-secondary px-3 py-1.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Próximo
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
           </GradientCard>
         </div>
       )}

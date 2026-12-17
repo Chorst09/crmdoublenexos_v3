@@ -4,8 +4,9 @@ import { Building2, Flame, Plus, Sparkles, Users, Mail, Phone, MapPin, Globe, Fi
 
 import PageHeader from '../components/PageHeader';
 import SellerProfile from '../components/SellerProfile';
-import AnimatedStats from '../components/AnimatedStats';
+import DashboardKPICard from '../components/DashboardKPICard';
 import ModernTable from '../components/ModernTable';
+import CompactTable from '../components/CompactTable';
 import Modal from '../components/Modal';
 import CompanyDocuments from '../components/CompanyDocuments';
 import { API_ENDPOINTS, buildApiUrl, getAuthHeaders } from '../config/api';
@@ -19,6 +20,12 @@ const normalizeClientType = (value, fallback = 'B2B') => {
 };
 
 const sectorLabel = (clientType) => (normalizeClientType(clientType) === 'B2G' ? 'Governo' : 'Privado');
+
+const BRAZIL_UFS = [
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO',
+  'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI',
+  'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
+];
 
 const initialFormData = (clientType = 'B2B') => ({
   name: '',
@@ -175,6 +182,16 @@ export default function Empresas({ clientType = 'B2B' }) {
   const [editingCompany, setEditingCompany] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  
+  // M08: Paginação via API (backend já suporta ?page=N&limit=M)
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: 20,
+    total: 0,
+    pages: 0
+  });
+  const [enablePagination, setEnablePagination] = useState(true); // Toggle para testar
+  
   const [saving, setSaving] = useState(false);
   const [companyKickoffs, setCompanyKickoffs] = useState([]);
   const [companyKickoffsLoading, setCompanyKickoffsLoading] = useState(false);
@@ -209,18 +226,48 @@ export default function Empresas({ clientType = 'B2B' }) {
 
   const empresasArray = Array.isArray(empresas) ? empresas : [];
 
-  const loadEmpresas = async () => {
+  const loadEmpresas = async (page = 1, limit = 20) => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_ENDPOINTS.companies}?clientType=${pageClientType}`, { headers: getAuthHeaders() });
+      
+      // M08: Usar paginação se habilitada
+      const url = enablePagination
+        ? `${API_ENDPOINTS.companies}?clientType=${pageClientType}&page=${page}&limit=${limit}`
+        : `${API_ENDPOINTS.companies}?clientType=${pageClientType}`;
+      
+      const response = await fetch(url, { headers: getAuthHeaders() });
       if (!response.ok) return;
+      
       const data = await response.json();
-      setEmpresas(Array.isArray(data) ? data : []);
+      
+      // Backend retorna {data, pagination} quando page está presente
+      if (enablePagination && data.data) {
+        setEmpresas(Array.isArray(data.data) ? data.data : []);
+        setPagination(data.pagination || {
+          page: 1,
+          limit: data.data.length,
+          total: data.data.length,
+          pages: 1
+        });
+      } else {
+        // Fallback para backend sem paginação (array direto)
+        setEmpresas(Array.isArray(data) ? data : []);
+        setPagination({
+          page: 1,
+          limit: data.length,
+          total: data.length,
+          pages: 1
+        });
+      }
     } catch (error) {
       console.error('Erro ao carregar empresas:', error);
     } finally {
       setLoading(false);
     }
+  };
+
+  const handlePageChange = (newPage) => {
+    loadEmpresas(newPage, pagination.limit);
   };
 
   useEffect(() => {
@@ -280,6 +327,7 @@ export default function Empresas({ clientType = 'B2B' }) {
   };
 
   const filteredEmpresas = useMemo(() => {
+    setCurrentPage(1);
     const term = searchTerm.trim().toLowerCase();
     return empresasArray.filter((e) => {
       if (statusFilter && e.status !== statusFilter) return false;
@@ -299,6 +347,21 @@ export default function Empresas({ clientType = 'B2B' }) {
       return hay.includes(term);
     });
   }, [empresasArray, searchTerm, statusFilter]);
+
+  const totalPages = Math.ceil(filteredEmpresas.length / PAGE_SIZE);
+  const paginatedEmpresas = filteredEmpresas.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  );
+  const pagination = {
+    from: filteredEmpresas.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1,
+    to: Math.min(currentPage * PAGE_SIZE, filteredEmpresas.length),
+    total: filteredEmpresas.length,
+    hasPrevious: currentPage > 1,
+    hasNext: currentPage < totalPages,
+    onPrevious: () => setCurrentPage((p) => Math.max(1, p - 1)),
+    onNext: () => setCurrentPage((p) => Math.min(totalPages, p + 1)),
+  };
 
   const kpis = useMemo(() => {
     const total = empresasArray.length;
@@ -694,19 +757,26 @@ export default function Empresas({ clientType = 'B2B' }) {
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 mb-8">
-        <AnimatedStats title="Total" value={kpis.total} subtitle={`${entityLabelPlural} cadastrados`} icon={Building2} color="blue" />
-        <AnimatedStats title="Leads" value={kpis.leads} subtitle="Novas oportunidades" icon={Users} color="purple" />
-        <AnimatedStats title="Ativos" value={kpis.active} subtitle="Clientes em andamento" icon={Users} color="green" />
-        <AnimatedStats title="Hot" value={kpis.hot} subtitle="Score 80+" icon={Flame} color="red" />
-        <AnimatedStats title="Warm" value={kpis.warm} subtitle="Score 60-79" icon={Sparkles} color="yellow" />
+        <DashboardKPICard title="Total" value={kpis.total} subtitle={`${entityLabelPlural} cadastrados`} icon={Building2} color="blue" />
+        <DashboardKPICard title="Leads" value={kpis.leads} subtitle="Novas oportunidades" icon={Users} color="purple" />
+        <DashboardKPICard title="Ativos" value={kpis.active} subtitle="Clientes em andamento" icon={Users} color="green" />
+        <DashboardKPICard title="Hot" value={kpis.hot} subtitle="Score 80+" icon={Flame} color="red" />
+        <DashboardKPICard title="Warm" value={kpis.warm} subtitle="Score 60-79" icon={Sparkles} color="yellow" />
       </div>
 
-      <ModernTable
+      <CompactTable
         title={`Lista de ${entityLabelPlural}`}
-        data={filteredEmpresas}
+        data={enablePagination ? empresas : paginatedEmpresas}
         columns={columns}
         searchTerm={searchTerm}
         onSearchChange={setSearchTerm}
+        pagination={enablePagination ? pagination : {
+          currentPage,
+          totalPages: Math.ceil(filteredEmpresas.length / itemsPerPage),
+          itemsPerPage,
+          totalItems: filteredEmpresas.length,
+          onPageChange: (page) => setCurrentPage(page)
+        }}
         filters={[
           {
             label: 'Status',
@@ -829,6 +899,31 @@ export default function Empresas({ clientType = 'B2B' }) {
                 onChange={(e) => setFormData({ ...formData, website: e.target.value })}
                 className="crm-input"
               />
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-[var(--crm-ink)] mb-2">Cidade</label>
+              <input
+                type="text"
+                placeholder="Ex: Curitiba"
+                value={formData.city}
+                onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                className="crm-input"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-[var(--crm-ink)] mb-2">Estado (UF)</label>
+              <select
+                value={formData.state}
+                onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                className="crm-input"
+              >
+                <option value="">Selecionar UF</option>
+                {BRAZIL_UFS.map((uf) => (
+                  <option key={uf} value={uf}>{uf}</option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -1133,14 +1228,14 @@ export default function Empresas({ clientType = 'B2B' }) {
                       Estatísticas
                     </h4>
                     <div className="grid grid-cols-2 gap-4">
-                      <div className="crm-panel-muted p-4 text-center">
-                        <div className="text-2xl font-bold text-[var(--crm-ink)]">
+                      <div className="nex-stat-surface crm-panel-muted p-4 text-center">
+                        <div className="text-2xl font-bold text-[var(--crm-ink)]" data-stat-value>
                           {viewingCompany._count?.opportunities ?? 0}
                         </div>
                         <div className="text-xs text-[var(--crm-muted)] mt-1">Oportunidades</div>
                       </div>
-                      <div className="crm-panel-muted p-4 text-center">
-                        <div className="text-2xl font-bold text-[var(--crm-ink)]">
+                      <div className="nex-stat-surface crm-panel-muted p-4 text-center">
+                        <div className="text-2xl font-bold text-[var(--crm-ink)]" data-stat-value>
                           {viewingCompany.createdAt 
                             ? new Date(viewingCompany.createdAt).toLocaleDateString('pt-BR')
                             : '-'

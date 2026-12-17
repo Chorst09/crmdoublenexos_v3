@@ -1,10 +1,14 @@
+import ExecutiveStatCard from '../components/ExecutiveStatCard';
+import { buildApiUrl, getAuthHeaders } from '../config/api';
 import './RatearProdutos.css';
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   Boxes,
   Calculator,
   Check,
+  ChevronDown,
   Download,
   FileJson,
   GitCompare,
@@ -12,6 +16,7 @@ import {
   Plus,
   Printer,
   Receipt,
+  Save,
   Settings,
   ShieldCheck,
   Trash2,
@@ -63,6 +68,7 @@ const CALCULATOR_PROPOSALS_STORAGE_KEY = 'crm-calculadoras-propostas-v1';
 const CALCULATOR_PROPOSALS_LEGACY_KEY = 'crm-calculadoras-proposals';
 
 export default function RatearProdutos() {
+  const navigate = useNavigate();
   const [tab, setTab] = useState('nf');
   const [source, setSource] = useState('nfe');
   const [items, setItems] = useState([]);
@@ -72,6 +78,7 @@ export default function RatearProdutos() {
   const [scopeMode, setScopeMode] = useState('todos');
   const [targetIndexes, setTargetIndexes] = useState(['0']);
   const [sourceIndexes, setSourceIndexes] = useState(['1', '2']);
+  const [sourceTargetMap, setSourceTargetMap] = useState({});
   const [responsavel, setResponsavel] = useState('Joao Silva');
   const [justificativa, setJustificativa] = useState('Rateio de frete e seguro NF #004521 - Fornecedor: Tech Distribuidora Ltda');
   const [nf, setNf] = useState({
@@ -93,12 +100,16 @@ export default function RatearProdutos() {
   const [auditMode, setAuditMode] = useState('');
   const [configSubTab, setConfigSubTab] = useState('geral');
   const [showImportModal, setShowImportModal] = useState(false);
+  const [importModalTab, setImportModalTab] = useState('propostas');
   const [showSavedModal, setShowSavedModal] = useState(false);
   const [viewingRateio, setViewingRateio] = useState(null);
   const [savedRateios, setSavedRateios] = useState(() => {
     try { return JSON.parse(localStorage.getItem('precifica_rateios_v2') || '[]'); } catch { return []; }
   });
   const [rateioName, setRateioName] = useState('Novo Rateio');
+  const [billingMode, setBillingMode] = useState('auto');
+  const [contractMonths, setContractMonths] = useState(12);
+  const [openMenu, setOpenMenu] = useState(null);
 
   const totals = useMemo(() => {
     const totalCost = items.reduce((sum, item) => sum + D(item.custo * item.qty, 4), 0);
@@ -124,7 +135,13 @@ export default function RatearProdutos() {
     return Array.from(bySku.values());
   }, [items, scopeMode, targetItems, sourceItems]);
   const compositionConfig = scopeMode === 'alvo' && targetItems.length > 0
-    ? { targetSkus: targetItems.map(item => item.sku), sourceSkus: sourceItems.map(item => item.sku) }
+    ? {
+        targetSkus: targetItems.map(item => item.sku),
+        sourceSkus: sourceItems.map(item => item.sku),
+        sourceTargetMap,
+        billingMode: billingMode === 'auto' ? undefined : billingMode,
+        periodMonths: billingMode === 'mensal' ? Number(contractMonths) || 12 : undefined,
+      }
     : undefined;
   const scopeLabel = compositionConfig
     ? `${targetItems.map(item => item.sku).join(', ') || 'Alvo'} composto por ${sourceItems.map(item => item.sku).join(', ') || 'sem fontes'}`
@@ -146,11 +163,13 @@ export default function RatearProdutos() {
   };
 
   const autoSelectComposition = () => {
-    const targetValues = items.slice(0, TARGET_PRODUCT_GOAL).map((_, index) => String(index));
-    const sourceValues = items.slice(TARGET_PRODUCT_GOAL).map((_, index) => String(index + TARGET_PRODUCT_GOAL));
+    const suggestedTargets = Math.min(TARGET_PRODUCT_GOAL, Math.max(1, Math.floor(items.length / 2)));
+    const targetValues = items.slice(0, suggestedTargets).map((_, index) => String(index));
+    const sourceValues = items.slice(suggestedTargets).map((_, index) => String(index + suggestedTargets));
     setScopeMode('alvo');
     setTargetIndexes(targetValues);
     setSourceIndexes(sourceValues);
+    setSourceTargetMap({});
     setMessage({ type: 'ok', text: `${targetValues.length} produto(s) alvo e ${sourceValues.length} componente(s) selecionados automaticamente.` });
   };
 
@@ -161,6 +180,7 @@ export default function RatearProdutos() {
     setScopeMode('todos');
     setTargetIndexes(['0']);
     setSourceIndexes(['1', '2']);
+    setSourceTargetMap({});
     setPreview(null);
     setMessage({ type: 'ok', text: 'Dados demo carregados com 3 itens e 2 despesas acessorias.' });
   };
@@ -174,6 +194,7 @@ export default function RatearProdutos() {
     setScopeMode('todos');
     setTargetIndexes([]);
     setSourceIndexes([]);
+    setSourceTargetMap({});
     setMessage(null);
   };
 
@@ -334,6 +355,7 @@ export default function RatearProdutos() {
     setScopeMode('todos');
     setTargetIndexes([]);
     setSourceIndexes([]);
+    setSourceTargetMap({});
     setNf({ numero: '', emitente: '', cnpj: '', data: '', cfop: '', natureza: '', centroCusto: '' });
     setResponsavel('');
     setJustificativa('');
@@ -356,7 +378,7 @@ export default function RatearProdutos() {
         : undefined;
 
       return {
-        sku: `PROP-${proposal.proposalNumber}-${i + 1}`,
+        sku: `${proposal.isBudget ? 'ORC' : 'PROP'}-${proposal.proposalNumber}-${i + 1}`,
         desc: item.description,
         ncm: '8471.30.19',
         custo: custoUnit,
@@ -375,7 +397,10 @@ export default function RatearProdutos() {
     setScopeMode('todos');
     setTargetIndexes(novosItens[0] ? ['0'] : []);
     setSourceIndexes(novosItens.length > 1 ? novosItens.slice(1).map((_, index) => String(index + 1)) : []);
-    setRateioName(`Proposta #${proposal.proposalNumber} - ${proposal.clientInfo?.company || proposal.clientInfo?.name}${isLocacao ? ` (locação)` : ''}`);
+    setSourceTargetMap({});
+    setBillingMode(isLocacao ? 'mensal' : 'pontual');
+    if (isLocacao && proposalPeriod > 0) setContractMonths(proposalPeriod);
+    setRateioName(`${proposal.isBudget ? 'Orçamento' : 'Proposta'} #${proposal.proposalNumber} - ${proposal.clientInfo?.company || proposal.clientInfo?.name}${isLocacao ? ` (locação)` : ''}`);
     setNf(prev => ({
       ...prev,
       numero: proposal.proposalNumber,
@@ -389,10 +414,16 @@ export default function RatearProdutos() {
 
   // ── SALVAR RATEIO ──
   const salvarRateio = () => {
-    if (!lastResult) return window.alert('Execute um rateio antes de salvar.');
+    let resultToSave = lastResult;
+    if (!resultToSave) {
+      if (!validateRateioInput()) return;
+      resultToSave = calcRateio(items, expenses, manualWeights, scopedItems, compositionConfig);
+      setLastResult(resultToSave);
+    }
+    const nomeFinal = (rateioName || '').trim() || `Rateio ${new Date().toLocaleDateString('pt-BR')}`;
     const novo = {
       id: Date.now(),
-      nome: rateioName,
+      nome: nomeFinal,
       data: new Date().toLocaleString('pt-BR'),
       snapshot: {
         items,
@@ -402,6 +433,9 @@ export default function RatearProdutos() {
         scopeMode,
         targetIndexes,
         sourceIndexes,
+        sourceTargetMap,
+        billingMode,
+        contractMonths,
         nf,
         responsavel,
         justificativa,
@@ -410,7 +444,7 @@ export default function RatearProdutos() {
           period: items.reduce((max, item) => Math.max(max, Number(item.period) || 0), 0),
         },
       },
-      resultado: lastResult,
+      resultado: resultToSave,
       resumo: {
         totalItens: items.length,
         totalDespesas: expenses.reduce((s, e) => s + e.valor, 0),
@@ -422,7 +456,7 @@ export default function RatearProdutos() {
     const updated = [novo, ...savedRateios];
     setSavedRateios(updated);
     localStorage.setItem('precifica_rateios_v2', JSON.stringify(updated));
-    window.alert(`Rateio "${rateioName}" salvo com sucesso!`);
+    setMessage({ type: 'ok', text: `Rateio "${nomeFinal}" salvo em Rateios Salvos!` });
   };
 
   // ── CARREGAR RATEIO SALVO ──
@@ -434,6 +468,9 @@ export default function RatearProdutos() {
     setScopeMode(r.snapshot.scopeMode || 'todos');
     setTargetIndexes(r.snapshot.targetIndexes || []);
     setSourceIndexes(r.snapshot.sourceIndexes || []);
+    setSourceTargetMap(r.snapshot.sourceTargetMap || {});
+    setBillingMode(r.snapshot.billingMode || 'auto');
+    setContractMonths(r.snapshot.contractMonths || 12);
     setNf(r.snapshot.nf);
     setResponsavel(r.snapshot.responsavel);
     setJustificativa(r.snapshot.justificativa);
@@ -552,36 +589,94 @@ td{padding:8px 10px;border-bottom:1px solid #e2e8f0;}
     <div className="rp-app">
 
       <header className="rp-header">
-        <div>
-          <div className="rp-brand"><Calculator size={22} /> Sistema de Rateio & Precificacao <span>Enterprise v2.0</span></div>
-          <div className="rp-sub">NF-e, despesas acessorias, simulacao de cenarios e auditoria de margem.</div>
+        <div className="rp-header-left">
+          <div className="rp-brand"><Calculator size={20} /> Rateio &amp; Precificação <span>NEXOS v3</span></div>
+          <div className="rp-header-meta">
+            <input
+              type="text"
+              className="rp-title-input"
+              value={rateioName}
+              onChange={(e) => setRateioName(e.target.value)}
+              placeholder="Nome do rateio"
+              aria-label="Nome do rateio"
+            />
+            <span className="rp-badge rp-blue">
+              {billingMode === 'mensal' ? `Mensal · ${contractMonths}m` : billingMode === 'pontual' ? 'Pontual' : 'Auto'}
+            </span>
+          </div>
         </div>
         <div className="rp-actions">
-          <span className="rp-badge rp-blue" style={{fontFamily:'monospace',fontSize:'11px'}}>{rateioName}</span>
-          <button className="rp-btn" style={{background:'#7c3aed',color:"rgb(var(--crm-ink-rgb) / 1)"}} onClick={novoRateio}><Plus size={15} /> Novo Rateio</button>
-          <button className="rp-btn rp-btn-light" onClick={() => setShowImportModal(true)}><Receipt size={15} /> Importar Proposta</button>
-          <button className="rp-btn rp-btn-light" onClick={salvarRateio}><Check size={15} /> Salvar</button>
-          <button className="rp-btn rp-btn-light" onClick={() => setShowSavedModal(true)}><History size={15} /> Salvos ({savedRateios.length})</button>
-          <button className="rp-btn rp-btn-light" onClick={exportJSON}><FileJson size={15} /> JSON</button>
-          <button className="rp-btn rp-btn-light" onClick={exportCSV}><Download size={15} /> CSV</button>
+          <button className="rp-btn rp-primary" onClick={novoRateio}><Plus size={15} /> Novo Rateio</button>
+
+          <div className="rp-menu-dropdown">
+            <button
+              type="button"
+              className="rp-btn rp-btn-light"
+              onClick={() => setOpenMenu(m => (m === 'import' ? null : 'import'))}
+            >
+              <Receipt size={15} /> Importar <ChevronDown size={13} />
+            </button>
+            {openMenu === 'import' && (
+              <div className="rp-dropdown-panel">
+                <button type="button" onClick={() => { setOpenMenu(null); setImportModalTab('propostas'); setShowImportModal(true); }}>
+                  <Receipt size={14} /> Proposta (Calculadora)
+                </button>
+                <button type="button" onClick={() => { setOpenMenu(null); setImportModalTab('orcamentos'); setShowImportModal(true); }}>
+                  <Receipt size={14} /> Orçamento (Pré-Vendas)
+                </button>
+                <button type="button" onClick={() => { setOpenMenu(null); loadDemo(); }}>
+                  <Boxes size={14} /> Carregar Dados Demo
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button className="rp-btn rp-btn-save" onClick={salvarRateio}><Save size={15} /> Salvar Rateio</button>
+          <button className="rp-btn rp-btn-light" onClick={() => navigate('/rateios-salvos')}>
+            <History size={15} /> Rateios Salvos ({savedRateios.length})
+          </button>
+
+          <div className="rp-menu-dropdown">
+            <button
+              type="button"
+              className="rp-btn rp-btn-light"
+              onClick={() => setOpenMenu(m => (m === 'export' ? null : 'export'))}
+            >
+              <Download size={15} /> Exportar <ChevronDown size={13} />
+            </button>
+            {openMenu === 'export' && (
+              <div className="rp-dropdown-panel rp-dropdown-right">
+                <button type="button" onClick={() => { setOpenMenu(null); exportJSON(); }}>
+                  <FileJson size={14} /> Exportar JSON
+                </button>
+                <button type="button" onClick={() => { setOpenMenu(null); exportCSV(); }}>
+                  <Download size={14} /> Exportar CSV
+                </button>
+                <button type="button" onClick={() => { setOpenMenu(null); window.print(); }}>
+                  <Printer size={14} /> Imprimir / PDF
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
       <nav className="rp-nav">
         {[
-          ['nf', 'NF-e / Itens', Boxes],
-          ['rateio', 'Rateio', Calculator],
-          ['cenarios', 'Cenarios', GitCompare],
+          ['nf', `NF-e / Itens (${items.length})`, Boxes],
+          ['rateio', 'Rateio & Composição', Calculator],
+          ['cenarios', 'Cenários', GitCompare],
           ['resultado', 'Resultado', BarChart3],
-          ['config', 'Config', Settings],
+          ['config', 'Configurações', Settings],
         ].map(([id, label, Icon]) => (
-          <button key={id} className={`rp-tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>
+          <button key={id} className={`rp-tab ${tab === id ? 'active' : ''}`} onClick={() => { setOpenMenu(null); setTab(id); }}>
             {React.createElement(Icon, { size: 15 })} {label}
           </button>
         ))}
       </nav>
 
       <main className="rp-main">
+        {message && <div className={`rp-alert ${message.type}`}>{message.text}</div>}
         {tab === 'nf' && (
           <>
             <Wizard step={1} />
@@ -660,7 +755,6 @@ td{padding:8px 10px;border-bottom:1px solid #e2e8f0;}
                 </div>
               )}
 
-              {message && <div className={`rp-alert ${message.type}`}>{message.text}</div>}
               <ItemsTable items={items} totals={totals} onRemove={removeItem} />
             </section>
 
@@ -715,10 +809,28 @@ td{padding:8px 10px;border-bottom:1px solid #e2e8f0;}
               <div className="rp-card-head">
                 <h3>Definicao do escopo de rateio</h3>
                 <div className="rp-actions">
-                  <button className="rp-btn" onClick={autoSelectComposition} disabled={items.length < TARGET_PRODUCT_GOAL}>Auto 4 alvos</button>
+                  <div className="rp-segment" title="Tipo de cobranca dos produtos alvo">
+                    <button className={billingMode === 'auto' ? 'active' : ''} onClick={() => setBillingMode('auto')}>Auto</button>
+                    <button className={billingMode === 'pontual' ? 'active' : ''} onClick={() => setBillingMode('pontual')}>Pontual</button>
+                    <button className={billingMode === 'mensal' ? 'active' : ''} onClick={() => setBillingMode('mensal')}>Mensal (Locação)</button>
+                  </div>
+                  {billingMode === 'mensal' && (
+                    <label className="rp-inline-months">
+                      <span>Prazo:</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="120"
+                        value={contractMonths}
+                        onChange={(e) => setContractMonths(Math.max(1, Number(e.target.value) || 1))}
+                      />
+                      <span>meses</span>
+                    </label>
+                  )}
+                  <button className="rp-btn" onClick={autoSelectComposition} disabled={items.length < 2}>Auto selecionar</button>
                   <div className="rp-segment">
                     <button className={scopeMode === 'todos' ? 'active' : ''} onClick={() => setScopeMode('todos')}>Distribuir entre todos</button>
-                    <button className={scopeMode === 'alvo' ? 'active' : ''} onClick={() => setScopeMode('alvo')}>4 alvos + composicao</button>
+                    <button className={scopeMode === 'alvo' ? 'active' : ''} onClick={() => setScopeMode('alvo')}>Alvos + composicao</button>
                   </div>
                 </div>
               </div>
@@ -728,7 +840,7 @@ td{padding:8px 10px;border-bottom:1px solid #e2e8f0;}
               ) : (
                 <>
                   <div className="rp-alert warn">
-                    Marque exatamente {TARGET_PRODUCT_GOAL} produtos finais e os itens que compoem o custo deles. O custo dos componentes + despesas acessorias sera distribuido entre os alvos proporcionalmente ao custo total de cada alvo.
+                    Marque os produtos finais (alvos) e os itens que compoem o custo deles. Em cada componente, voce pode vincular a um alvo especifico ou distribuir entre todos os alvos.
                   </div>
                   {compositionIssues.length > 0 && (
                     <div className={`rp-alert ${blockingCompositionIssues.length > 0 ? 'err' : 'warn'}`}>
@@ -738,7 +850,7 @@ td{padding:8px 10px;border-bottom:1px solid #e2e8f0;}
                   <div className="rp-grid rp-grid-2">
                     <div className="rp-composition-summary">
                       <span>Produtos alvo</span>
-                      <strong>{targetItems.length}/{TARGET_PRODUCT_GOAL}</strong>
+                      <strong>{targetItems.length}</strong>
                       <small>{targetItems.length ? targetItems.map(item => item.sku).join(', ') : 'Nenhum alvo marcado'}</small>
                     </div>
                     <div className="rp-composition-summary">
@@ -753,17 +865,28 @@ td{padding:8px 10px;border-bottom:1px solid #e2e8f0;}
                       const value = String(index);
                       const checked = targetIndexes.includes(value);
                       const isSource = sourceIndexes.includes(value);
-                      const targetLimitReached = !checked && targetIndexes.length >= TARGET_PRODUCT_GOAL;
                       return (
-                        <label key={item.sku} className={`rp-source-card ${checked ? 'active' : ''} ${isSource || targetLimitReached ? 'disabled' : ''}`}>
+                        <label key={item.sku} className={`rp-source-card ${checked ? 'active' : ''} ${isSource ? 'disabled' : ''}`}>
                           <input
                             type="checkbox"
                             checked={checked}
-                            disabled={isSource || targetLimitReached}
+                            disabled={isSource}
                             onChange={event => {
-                              setTargetIndexes(current => event.target.checked
+                              const isChecking = event.target.checked;
+                              setTargetIndexes(current => isChecking
                                 ? [...current, value]
                                 : current.filter(currentValue => currentValue !== value));
+                              if (!isChecking) {
+                                setSourceTargetMap(current => {
+                                  const next = {};
+                                  Object.entries(current).forEach(([srcSku, mappedTargets]) => {
+                                    const list = Array.isArray(mappedTargets) ? mappedTargets : [mappedTargets];
+                                    const filtered = list.filter(tSku => tSku !== item.sku);
+                                    if (filtered.length > 0) next[srcSku] = filtered;
+                                  });
+                                  return next;
+                                });
+                              }
                             }}
                           />
                           <span className="rp-badge rp-blue">{item.sku}</span>
@@ -779,6 +902,9 @@ td{padding:8px 10px;border-bottom:1px solid #e2e8f0;}
                       const value = String(index);
                       const isTarget = targetIndexes.includes(value);
                       const checked = sourceIndexes.includes(value);
+                      const assignedValue = Array.isArray(sourceTargetMap[item.sku])
+                        ? (sourceTargetMap[item.sku][0] || '')
+                        : (sourceTargetMap[item.sku] || '');
                       return (
                         <label key={item.sku} className={`rp-source-card ${checked ? 'active' : ''} ${isTarget ? 'disabled' : ''}`}>
                           <input
@@ -794,12 +920,51 @@ td{padding:8px 10px;border-bottom:1px solid #e2e8f0;}
                           <span className="rp-badge rp-blue">{item.sku}</span>
                           <strong>{item.desc}</strong>
                           <small>{fmt(item.custo)} x {item.qty} = {fmt(item.custo * item.qty)}</small>
+                          {!isTarget && targetItems.length > 0 && (
+                            <select
+                              className="rp-source-target-select"
+                              value={assignedValue}
+                              onClick={event => event.stopPropagation()}
+                              onChange={event => {
+                                event.stopPropagation();
+                                const targetSku = event.target.value;
+                                if (targetSku && !checked) {
+                                  setSourceIndexes(current => current.includes(value) ? current : [...current, value]);
+                                }
+                                setSourceTargetMap(current => {
+                                  const next = { ...current };
+                                  if (!targetSku) {
+                                    delete next[item.sku];
+                                  } else {
+                                    next[item.sku] = [targetSku];
+                                  }
+                                  return next;
+                                });
+                              }}
+                            >
+                              <option value="">Todos os alvos ({targetItems.length})</option>
+                              {targetItems.map(target => (
+                                <option key={target.sku} value={target.sku}>
+                                  Compor: {target.desc}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                         </label>
                       );
                     })}
                   </div>
                   {targetItems.length > 0 && sourceItems.length > 0 && (
-                    <CompositionEstimate targets={targetItems} sources={sourceItems} expenses={expenses} />
+                    <CompositionEstimate
+                      items={items}
+                      targets={targetItems}
+                      sources={sourceItems}
+                      expenses={expenses}
+                      sourceTargetMap={sourceTargetMap}
+                      manualWeights={manualWeights}
+                      billingMode={billingMode}
+                      contractMonths={contractMonths}
+                    />
                   )}
                 </>
               )}
@@ -837,6 +1002,8 @@ td{padding:8px 10px;border-bottom:1px solid #e2e8f0;}
             ) : (
               <>
                 <div className="rp-actions rp-result-actions">
+                  <button className="rp-btn rp-primary" onClick={salvarRateio}><Save size={15} /> Salvar Rateio</button>
+                  <button className="rp-btn" onClick={() => navigate('/rateios-salvos')}><History size={15} /> Ir para Rateios Salvos ({savedRateios.length})</button>
                   <button className="rp-btn" onClick={exportJSON}><FileJson size={15} /> JSON</button>
                   <button className="rp-btn" onClick={exportCSV}><Download size={15} /> CSV</button>
                   <button className="rp-btn" onClick={() => window.print()}><Printer size={15} /> Imprimir</button>
@@ -902,6 +1069,7 @@ td{padding:8px 10px;border-bottom:1px solid #e2e8f0;}
       {/* Modais */}
       {showImportModal && (
         <ImportPropostaModal
+          initialTab={importModalTab}
           onImport={importarProposta}
           onClose={() => setShowImportModal(false)}
         />
@@ -924,44 +1092,45 @@ td{padding:8px 10px;border-bottom:1px solid #e2e8f0;}
   );
 }
 
-function CompositionEstimate({ targets, sources, expenses }) {
+function CompositionEstimate({ items, targets, sources, expenses, sourceTargetMap = {}, manualWeights = {}, billingMode = 'auto', contractMonths = 12 }) {
   const sourceTotal = D(sources.reduce((sum, item) => sum + D(item.custo * item.qty, 4), 0), 4);
   const expenseTotal = D(expenses.reduce((sum, expense) => sum + D(expense.valor, 4), 0), 4);
-  const compositionTotal = D(sourceTotal + expenseTotal, 4);
-  const targetCostBase = targets.reduce((sum, item) => sum + D(item.custo * item.qty, 4), 0);
-  const targetQtyBase = targets.reduce((sum, item) => sum + item.qty, 0);
-  const totalBase = targetCostBase > 0 ? targetCostBase : targetQtyBase;
+  const bySku = new Map([...targets, ...sources].map(item => [item.sku, item]));
+  const scoped = Array.from(bySku.values());
+  const estimated = calcRateio(items, expenses, manualWeights, scoped, {
+    targetSkus: targets.map(item => item.sku),
+    sourceSkus: sources.map(item => item.sku),
+    sourceTargetMap,
+    billingMode: billingMode === 'auto' ? undefined : billingMode,
+    periodMonths: billingMode === 'mensal' ? Number(contractMonths) || 12 : undefined,
+  });
+  const targetRows = estimated.results.filter(row => row.compositionRole === 'target');
+  const isMensal = estimated.billing?.billingType === 'mensal';
 
   return (
     <div className="rp-composition-box">
       <div>
-        <span>Produtos alvo</span>
+        <span>Produtos alvo ({targets.length})</span>
         <strong>{targets.map(item => item.sku).join(', ')}</strong>
       </div>
       <div>
-        <span>Custo componentes</span>
+        <span>Custo componentes ({sources.length})</span>
         <strong>{fmt(sourceTotal)}</strong>
       </div>
       <div>
-        <span>Frete/seguro/despesas</span>
+        <span>Despesas acessórias</span>
         <strong>{fmt(expenseTotal)}</strong>
       </div>
-      {targets.map((target, index) => {
-        const base = targetCostBase > 0 ? D(target.custo * target.qty, 4) : target.qty;
-        const allocated = index === targets.length - 1
-          ? D(compositionTotal - targets.slice(0, index).reduce((sum, item) => {
-            const itemBase = targetCostBase > 0 ? D(item.custo * item.qty, 4) : item.qty;
-            return sum + D((itemBase / totalBase) * compositionTotal, 4);
-          }, 0), 4)
-          : D((base / totalBase) * compositionTotal, 4);
-        const composedUnit = target.qty > 0 ? D(target.custo + (allocated / target.qty), 4) : target.custo;
-        return (
-          <div key={target.sku}>
-            <span>Custo unit. estimado {target.sku}</span>
-            <strong>{fmt(composedUnit)}</strong>
-          </div>
-        );
-      })}
+      <div>
+        <span>Modalidade</span>
+        <strong>{isMensal ? `Mensal (/mês)${estimated.billing?.periodMonths ? ` · ${estimated.billing.periodMonths}m` : ''}` : 'Pontual'}</strong>
+      </div>
+      {targetRows.map(row => (
+        <div key={row.prod.sku}>
+          <span>{row.prod.desc} ({row.composedSourceSkus?.length || 0} comp.)</span>
+          <strong>{fmt(row.novoCusto)}{isMensal ? '/mês' : ''}</strong>
+        </div>
+      ))}
     </div>
   );
 }
@@ -1003,9 +1172,7 @@ function KpiGrid({ totals, itemCount }) {
   );
 }
 
-function Kpi({ label, value, highlight, tone }) {
-  return <div className={`rp-kpi ${highlight ? 'hi' : ''} ${tone || ''}`}><span>{label}</span><strong>{value}</strong></div>;
-}
+function Kpi({label,value,highlight,tone}) {return <ExecutiveStatCard title={label} value={value} color={tone || (highlight?'green':'blue')} size="dense"/>;}
 
 function ItemsTable({ items, totals, onRemove }) {
   return (
@@ -1094,7 +1261,7 @@ function ResultKpis({ result }) {
   return (
     <div className="rp-kpi-grid">
       <Kpi label="Desp. total rateada" value={fmtRound(result.totalExp)} tone="warn" />
-      {targetResult && <Kpi label="Alvos compostos" value={`${effectiveResults.length}/${TARGET_PRODUCT_GOAL}`} highlight />}
+      {targetResult && <Kpi label="Alvos compostos" value={`${effectiveResults.length}`} highlight />}
       {targetResult && <Kpi label="Custo proprio alvos" value={fmtRound(targetOwnCost)} />}
       {targetResult && <Kpi label="Componentes rateados" value={fmtRound(componentCost)} tone="warn" />}
       <Kpi label="Venda original" value={fmtRound(originalValue)} />
@@ -1248,7 +1415,7 @@ function Integrity({ result, expenses, items, auditLog }) {
   const checks = [
     { ok: result.ok, label: 'Invariante de conservacao', detail: `Rateado ${fmtRound(result.somaCheck)} | Despesas ${fmtRound(result.totalExp)} | Delta ${fmtRound(result.diff)}` },
     ...(composition ? [
-      { ok: composition.targetCount === TARGET_PRODUCT_GOAL, label: 'Quantidade de produtos alvo', detail: `${composition.targetCount}/${TARGET_PRODUCT_GOAL}` },
+      { ok: composition.targetCount >= 1, label: 'Quantidade de produtos alvo', detail: `${composition.targetCount} alvo(s)` },
       { ok: Math.abs(composition.expenseTotal - result.totalExp) < 0.02, label: 'Despesas concentradas nos alvos', detail: `${fmtRound(composition.expenseTotal)} de ${fmtRound(result.totalExp)}` },
       { ok: Math.abs(composition.finalTargetCostTotal - (composition.targetOwnCostTotal + composition.sourceCostTotal + composition.expenseTotal)) < 0.02, label: 'Composicao final dos alvos', detail: `${fmtRound(composition.targetOwnCostTotal)} + ${fmtRound(composition.sourceCostTotal)} + ${fmtRound(composition.expenseTotal)} = ${fmtRound(composition.finalTargetCostTotal)}` },
     ] : []),
@@ -1314,9 +1481,16 @@ function ConfigPanel() {
 }
 
 // ── MODAL IMPORTAR PROPOSTA ──────────────────────────────────────────────────
-function ImportPropostaModal({ onImport, onClose }) {
+function ImportPropostaModal({ initialTab = 'propostas', onImport, onClose }) {
+  const [activeTab, setActiveTab] = React.useState(initialTab);
   const [proposals, setProposals] = React.useState([]);
+  const [budgets, setBudgets] = React.useState([]);
+  const [loadingBudgets, setLoadingBudgets] = React.useState(false);
   const [search, setSearch] = React.useState('');
+
+  React.useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const mapFromCalculadora = (p) => {
     const allItems = [
@@ -1378,10 +1552,112 @@ function ImportPropostaModal({ onImport, onClose }) {
       setProposals([]);
     }
   }, []);
-  const filtered = proposals.filter(p =>
-    p.proposalNumber?.includes(search) ||
-    p.clientInfo?.name?.toLowerCase().includes(search.toLowerCase()) ||
-    p.clientInfo?.company?.toLowerCase().includes(search.toLowerCase())
+
+  React.useEffect(() => {
+    let active = true;
+    const loadBudgets = async () => {
+      try {
+        setLoadingBudgets(true);
+        const res = await fetch(buildApiUrl('/pre-vendas?limit=500'), { headers: getAuthHeaders() });
+        if (!res.ok) throw new Error('Falha ao carregar orçamentos');
+        const payload = await res.json().catch(() => ([]));
+        const rows = Array.isArray(payload) ? payload : (Array.isArray(payload?.data) ? payload.data : []);
+        const mapped = [];
+        rows.forEach((req) => {
+          let details = {};
+          try {
+            details = typeof req.observacoes === 'string' ? JSON.parse(req.observacoes) : (req.observacoes || {});
+          } catch { details = {}; }
+          const cotacoes = Array.isArray(details?.cotacoes) ? details.cotacoes : [];
+          const clientName = req.company?.name || req.clienteNome || req.titulo || req.solicitante?.name || 'Cliente';
+          const fallbackItems = Array.isArray(req.items) ? req.items : [];
+
+          if (cotacoes.length > 0) {
+            cotacoes.forEach((cotacao, idx) => {
+              const rawItems = (Array.isArray(cotacao.itens) && cotacao.itens.length > 0)
+                ? cotacao.itens
+                : (Array.isArray(cotacao.items) && cotacao.items.length > 0 ? cotacao.items : fallbackItems);
+              const quoteItems = rawItems.map((it) => {
+                const qty = Number(it.quantidade ?? it.qty ?? 1) || 1;
+                const cost = Number(it.custoUnitario ?? it.custo ?? it.valorUnitario ?? it.product?.price ?? 0) || 0;
+                const price = Number(it.precoVenda ?? it.valorVenda ?? it.precoUnitario ?? cost) || 0;
+                return {
+                  description: it.descricao || it.description || it.product?.name || 'Item do orçamento',
+                  price,
+                  baseCost: cost,
+                  quantity: qty,
+                  period: Number(it.period || 0),
+                };
+              }).filter((it) => it.description);
+
+              if (quoteItems.length === 0) return;
+              const totalValue = quoteItems.reduce((sum, it) => sum + (it.price * it.quantity), 0) || Number(cotacao.valorTotal || req.valorEstimado || 0);
+              mapped.push({
+                id: `orc-${req.id}-${idx}`,
+                isBudget: true,
+                proposalNumber: cotacao.numeroOrcamento || req.numero || req.codigo || String(req.id).slice(0, 8),
+                clientInfo: {
+                  name: req.solicitante?.name || '',
+                  company: clientName,
+                  document: req.company?.cnpj || '',
+                },
+                totalValue,
+                quoteItems,
+                operationType: 'venda',
+                desiredMargin: Number(cotacao.margem || 0),
+                createdAt: cotacao.criadoEm || req.createdAt || new Date().toISOString(),
+              });
+            });
+          } else if (fallbackItems.length > 0) {
+            const quoteItems = fallbackItems.map((it) => {
+              const qty = Number(it.quantidade ?? it.qty ?? 1) || 1;
+              const cost = Number(it.custoUnitario ?? it.product?.price ?? 0) || 0;
+              const price = Number(it.precoVenda ?? it.precoUnitario ?? cost) || 0;
+              return {
+                description: it.descricao || it.product?.name || 'Item do orçamento',
+                price,
+                baseCost: cost,
+                quantity: qty,
+                period: 0,
+              };
+            }).filter((it) => it.description);
+
+            if (quoteItems.length > 0) {
+              mapped.push({
+                id: `req-${req.id}`,
+                isBudget: true,
+                proposalNumber: req.numero || req.codigo || String(req.id).slice(0, 8),
+                clientInfo: {
+                  name: req.solicitante?.name || '',
+                  company: clientName,
+                  document: req.company?.cnpj || '',
+                },
+                totalValue: quoteItems.reduce((sum, it) => sum + (it.price * it.quantity), 0) || Number(req.valorEstimado || 0),
+                quoteItems,
+                operationType: 'venda',
+                desiredMargin: 0,
+                createdAt: req.createdAt || new Date().toISOString(),
+              });
+            }
+          }
+        });
+        if (active) setBudgets(mapped);
+      } catch {
+        if (active) setBudgets([]);
+      } finally {
+        if (active) setLoadingBudgets(false);
+      }
+    };
+    loadBudgets();
+    return () => { active = false; };
+  }, []);
+
+  const currentList = activeTab === 'orcamentos' ? budgets : proposals;
+  const q = search.toLowerCase();
+  const filtered = currentList.filter(p =>
+    String(p.proposalNumber || '').toLowerCase().includes(q) ||
+    String(p.clientInfo?.name || '').toLowerCase().includes(q) ||
+    String(p.clientInfo?.company || '').toLowerCase().includes(q)
   );
   const typeLabel = (t) => ({ venda: 'Venda', locacao: 'Locação', servicos: 'Serviços' }[t] || t);
   return (
@@ -1389,19 +1665,47 @@ function ImportPropostaModal({ onImport, onClose }) {
       <div style={{background:"rgb(var(--crm-surface-rgb) / 1)",borderRadius:'12px',width:'100%',maxWidth:'700px',maxHeight:'85vh',display:'flex',flexDirection:'column',boxShadow:'0 20px 60px rgba(0,0,0,0.3)'}}>
         <div style={{background:"linear-gradient(135deg,#1a4f8a,rgb(var(--crm-surface-rgb) / 1))",color:'#fff',padding:'20px 24px',borderRadius:'12px 12px 0 0',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
           <div>
-            <div style={{fontSize:'16px',fontWeight:800}}>📋 Importar Proposta</div>
-            <div style={{fontSize:'11px',opacity:0.8,marginTop:'2px'}}>Selecione uma proposta da Calculadora para usar como base do rateio</div>
+            <div style={{fontSize:'16px',fontWeight:800}}>📋 Importar Proposta ou Orçamento</div>
+            <div style={{fontSize:'11px',opacity:0.8,marginTop:'2px'}}>Selecione uma proposta da Calculadora ou um orçamento de Pré-Vendas para ratear</div>
           </div>
           <button onClick={onClose} style={{background:"rgb(var(--crm-surface-rgb) / 0.2)",border:'none',color:"rgb(var(--crm-ink-rgb) / 1)",borderRadius:'6px',padding:'6px 10px',cursor:'pointer',fontSize:'16px'}}>✕</button>
+        </div>
+        <div style={{display:'flex',gap:'8px',padding:'12px 24px 0',borderBottom:'1px solid var(--crm-border)'}}>
+          {[
+            { id: 'propostas', label: `Propostas (${proposals.length})` },
+            { id: 'orcamentos', label: `Orçamentos Pré-Vendas (${budgets.length})` },
+          ].map((tabItem) => (
+            <button
+              key={tabItem.id}
+              type="button"
+              onClick={() => setActiveTab(tabItem.id)}
+              style={{
+                padding:'8px 14px',
+                border:'none',
+                borderBottom: activeTab === tabItem.id ? '2px solid #38bdf8' : '2px solid transparent',
+                background:'transparent',
+                color: activeTab === tabItem.id ? '#38bdf8' : 'rgb(var(--crm-muted-rgb) / 1)',
+                fontWeight:700,
+                fontSize:'12px',
+                cursor:'pointer',
+              }}
+            >
+              {tabItem.label}
+            </button>
+          ))}
         </div>
         <div style={{padding:'16px 24px',borderBottom:"1px solid var(--crm-border)"}}>
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por número, cliente ou empresa..."
             style={{width:'100%',border:"1px solid var(--crm-border)",borderRadius:'8px',padding:'10px 14px',fontSize:'13px',boxSizing:'border-box'}} />
         </div>
         <div style={{flex:1,overflowY:'auto',padding:'12px 24px'}}>
-          {filtered.length === 0 ? (
+          {activeTab === 'orcamentos' && loadingBudgets ? (
+            <div style={{textAlign:'center',padding:'32px',color:"rgb(var(--crm-muted-rgb) / 1)"}}>Carregando orçamentos de Pré-Vendas...</div>
+          ) : filtered.length === 0 ? (
             <div style={{textAlign:'center',padding:'32px',color:"rgb(var(--crm-muted-rgb) / 1)"}}>
-              {proposals.length === 0 ? 'Nenhuma proposta salva na Calculadora. Crie e salve uma proposta em Calculadora primeiro.' : 'Nenhuma proposta encontrada.'}
+              {activeTab === 'orcamentos'
+                ? (budgets.length === 0 ? 'Nenhum orçamento com itens encontrado em Pré-Vendas.' : 'Nenhum orçamento encontrado.')
+                : (proposals.length === 0 ? 'Nenhuma proposta salva na Calculadora. Crie e salve uma proposta em Calculadora primeiro.' : 'Nenhuma proposta encontrada.')}
             </div>
           ) : filtered.map(p => (
             <div key={p.id} onClick={() => onImport(p)}
@@ -1417,7 +1721,7 @@ function ImportPropostaModal({ onImport, onClose }) {
                   <div style={{fontWeight:800,color:'#1a4f8a',fontFamily:'monospace'}}>
                     {p.totalValue?.toLocaleString('pt-BR', {style:'currency',currency:'BRL'})}
                   </div>
-                  <div style={{fontSize:'11px',color:"rgb(var(--crm-muted-rgb) / 1)"}}>{typeLabel(p.operationType)} · {p.quoteItems?.length} itens</div>
+                  <div style={{fontSize:'11px',color:"rgb(var(--crm-muted-rgb) / 1)"}}>{p.isBudget ? 'Orçamento' : typeLabel(p.operationType)} · {p.quoteItems?.length} itens</div>
                 </div>
               </div>
               <div style={{fontSize:'11px',color:"rgb(var(--crm-muted-rgb) / 1)",marginTop:'6px'}}>
