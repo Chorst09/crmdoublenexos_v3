@@ -29,6 +29,7 @@ import { buildCommercialFinancialSummaryHtml } from '../utils/preSalesBudgetPrin
 import PageHeader from '../components/PageHeader';
 import Modal from '../components/Modal';
 import { buildApiUrl, getAuthHeaders } from '../config/api';
+import { syncFromCrmSettings } from '../precificacao/lib/stores/configuration-store';
 
 // Calculadoras portadas do SistemaPre_Dev (componentes separados, lazy).
 // Não participam do fluxo Vendas/Locação/Serviços (currentTab/modal próprios).
@@ -1373,6 +1374,12 @@ export default function Calculadoras({
   const regimeAtivoHeader = calculatorSettings.regimesTributarios.find((regime) => regime.ativo)
     || calculatorSettings.regimesTributarios[0];
   const regimeAtivoId = regimeAtivoHeader?.id || calculatorSettings.regimesTributarios[0]?.id || 'LUCRO_PRESUMIDO';
+
+  // Fonte única: NOC/SOC/SIEM, Service Desk e Outsourcing usam o regime
+  // tributário e a mão de obra destas Configurações Gerais e Tributárias.
+  useEffect(() => {
+    syncFromCrmSettings(calculatorSettings);
+  }, [calculatorSettings]);
 
   useEffect(() => {
     try {

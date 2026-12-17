@@ -22,7 +22,7 @@ import {
 import { useConfigurationStore } from './configuration-store';
 
 export function OutsourcingConfigPanel() {
-  const { taxRegimes, outsourcingConfig, setOutsourcingConfig, setTaxRegimes } =
+  const { taxRegimes, outsourcingConfig, setOutsourcingConfig } =
     useConfigurationStore();
 
   const numField = (
@@ -102,25 +102,10 @@ export function OutsourcingConfigPanel() {
         <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <Label>Regime ativo (padrão dos cálculos)</Label>
-            <Select
-              value={activeRegime?.id || ''}
-              onValueChange={(id) =>
-                setTaxRegimes(
-                  taxRegimes.map((r) => ({ ...r, active: r.id === id })),
-                )
-              }
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Selecione" />
-              </SelectTrigger>
-              <SelectContent>
-                {taxRegimes.map((r) => (
-                  <SelectItem key={r.id} value={r.id}>
-                    {r.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <p className="mt-2 text-sm font-medium text-foreground">{activeRegime?.name || 'Nenhum regime ativo'}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Definido em Calculadoras › Configurações Gerais e Tributárias. Altere lá para valer em todas as calculadoras.
+            </p>
           </div>
           <div>
             <Label>Regime do módulo de outsourcing</Label>

@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { useConfigurationStore } from '@/lib/stores/configuration-store';
 import { effectiveServiceTaxRates } from '@/lib/pricing/tax-rates';
+import { defaultLabor } from '@/lib/pricing/crm-defaults';
 import { estimateManagedSecurity, type Coverage, type ManagedTier } from '@/lib/pricing/quick-estimates';
 import {
   Assumptions, CompositionBar, EstimateLayout, EstimateShell, FieldGroup, HeroPrice, MarketBand,
@@ -52,9 +53,10 @@ const DEFAULTS = {
 };
 
 export function ManagedSecurityQuickEstimate() {
-  const { taxRegimes } = useConfigurationStore();
-  const regime = taxRegimes.find((r) => r.active) || null;
-  const [s, set, reset] = usePersistentState('crm-qe-noc-soc-siem-v1', DEFAULTS);
+  const { taxRegimes, nocConfig } = useConfigurationStore();
+  // Regime das Configurações Gerais e Tributárias (ou o escolhido no módulo).
+  const regime = taxRegimes.find((r) => r.id === nocConfig.taxRegimeId) || taxRegimes.find((r) => r.active) || null;
+  const [s, set, reset] = usePersistentState('crm-qe-noc-soc-siem-v1', { ...DEFAULTS, ...defaultLabor() });
   const taxRates = useMemo(() => effectiveServiceTaxRates(regime), [regime]);
   const taxRatePercent = s.taxOverride > 0 ? s.taxOverride : taxRates.total;
 
@@ -100,8 +102,8 @@ export function ManagedSecurityQuickEstimate() {
             </FieldGroup>
             <FieldGroup title="Custos e comercial">
               <NumberField label="Salário analista" prefix="R$" value={s.salary} onChange={(v) => set({ salary: v })} />
-              <NumberField label="Encargos CLT" suffix="%" value={s.chargesPercent} onChange={(v) => set({ chargesPercent: v })} />
-              <NumberField label="Benefícios/pessoa" prefix="R$" value={s.benefits} onChange={(v) => set({ benefits: v })} />
+              <NumberField label="Encargos CLT" suffix="%" hint="Padrão vindo de Configurações Gerais › Mão de Obra." value={s.chargesPercent} onChange={(v) => set({ chargesPercent: v })} />
+              <NumberField label="Benefícios/pessoa" prefix="R$" hint="Padrão vindo de Configurações Gerais › Mão de Obra." value={s.benefits} onChange={(v) => set({ benefits: v })} />
               <NumberField label="Shrinkage" suffix="%" value={s.shrinkagePercent} onChange={(v) => set({ shrinkagePercent: v })} />
               <NumberField label="Margem líquida" suffix="%" value={s.marginPercent} onChange={(v) => set({ marginPercent: v })} />
               <NumberField label="Comissão" suffix="%" value={s.commissionPercent} onChange={(v) => set({ commissionPercent: v })} />

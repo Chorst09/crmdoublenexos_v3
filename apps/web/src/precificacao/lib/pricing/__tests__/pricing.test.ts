@@ -1,4 +1,4 @@
-// Rodar: npx tsx --test apps/web/src/precificacao/lib/pricing/__tests__/pricing.test.ts
+// Rodar: npx tsx --tsconfig apps/web/tsconfig.pricing-tests.json --test apps/web/src/precificacao/lib/pricing/__tests__/pricing.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { effectiveServiceTaxRates, effectiveRentalTaxRates } from '../tax-rates';
@@ -97,4 +97,30 @@ test('Impressão: CPP, clique e franquia', () => {
   assert.ok(r.clickPriceMono > r.monoCpp);
   close(r.overagePriceMono, r.clickPriceMono * 1.1);
   close(r.franchiseMonthly, r.pricing.price);
+});
+
+import { mapCrmRegimes, mapCrmLabor } from '../../stores/configuration-store';
+
+test('Regimes das Configurações Gerais do CRM viram regimes das calculadoras', () => {
+  const regimes = mapCrmRegimes([
+    { id: 'LUCRO_PRESUMIDO', nome: 'Lucro Presumido', pis: 0.65, cofins: 3, csll: 9, irpj: 15, icms: 18, iss: 5, basePresuncaoServico: 32, ativo: true },
+    { id: 'SIMPLES_NACIONAL', nome: 'Simples Nacional', anexoI: 8, anexoIII: 11.2 },
+    { id: 'REFORMA_TRANSICAO_2026', nome: 'Reforma Tributária - Transição 2026', pis: 0.65, cofins: 3, csll: 9, irpj: 15, iss: 5, cbs: 0.9, ibs: 0.1, usaReforma: true, basePresuncaoServico: 32 },
+    { id: 'REFORMA_IVA_REFERENCIAL', nome: 'Reforma Tributária - IVA Referencial', csll: 9, irpj: 15, cbs: 8.5, ibs: 18.5, iva: 27, usaReforma: true, basePresuncaoServico: 32 },
+  ]);
+  assert.deepEqual(regimes.map((r) => r.type), ['presumido', 'simples', 'presumido', 'iva']);
+  close(effectiveServiceTaxRates(regimes[0]).total, 16.33);
+  close(effectiveServiceTaxRates(regimes[1]).total, 11.2);
+  close(effectiveServiceTaxRates(regimes[2]).total, 16.33);
+  close(effectiveServiceTaxRates(regimes[3]).total, 27 + 4.8 + 2.88);
+  assert.equal(regimes[0].active, true);
+});
+
+test('Mão de obra do CRM: encargos somados e benefícios por pessoa', () => {
+  const labor = mapCrmLabor({ maoDeObra: {
+    encargos: { ferias: 8.33, tercoFerias: 2.78, decimoTerceiro: 8.33, inssBase: 20, inssSistemaS: 7.8, inssFerias13: 1.52, fgts: 8, fgtsFerias13: 1.56, multaFgts: 1.91, outros: 1 },
+    beneficios: { valeTransporte: 200, planoSaude: 300, alimentacao: 550 },
+  } });
+  close(labor!.chargesPercent, 61.23);
+  close(labor!.benefits, 1050);
 });

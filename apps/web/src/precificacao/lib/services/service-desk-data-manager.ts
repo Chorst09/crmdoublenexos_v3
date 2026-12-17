@@ -7,6 +7,7 @@ import {
 } from '@/lib/types/service-desk-pricing';
 import { MemoryManager, cleanupUnusedData, MemoryEfficientMap } from '@/lib/utils/memory-optimization';
 import { safeLocalStorage } from '@/lib/utils/storage-helper';
+import { defaultServiceTaxes, getRegimeForModule } from '@/lib/pricing/crm-defaults';
 import { createId } from '@/lib/utils/id';
 
 export class ServiceDeskDataManager {
@@ -141,18 +142,31 @@ export class ServiceDeskDataManager {
       team: [],
       jobPositions: [],
       schedules: [],
-      taxes: {
-        region: '',
-        icms: 0,
-        // Lucro Presumido, serviços: alíquotas efetivas sobre a receita
-        pis: 0.65,
-        cofins: 3,
-        iss: 5,
-        ir: 4.8,
-        csll: 2.88,
-        customTaxes: [],
-        taxRegime: TaxRegime.LUCRO_PRESUMIDO
-      },
+      // Regime ativo das Configurações Gerais e Tributárias (alíquota efetiva de serviço)
+      taxes: (() => {
+        const t = defaultServiceTaxes('serviceDesk');
+        const regime = getRegimeForModule('serviceDesk');
+        return {
+          region: '',
+          icms: 0,
+          pis: t.pis,
+          cofins: t.cofins,
+          iss: t.iss,
+          ir: t.irpj,
+          csll: t.csll,
+          customTaxes: t.unified > 0
+            ? [{
+                name: regime?.type === 'iva' ? 'IVA (IBS + CBS)' : 'Simples Nacional (DAS)',
+                rate: t.unified,
+                calculationBase: 'revenue' as const,
+                description: regime?.type === 'iva' ? 'Reforma tributária: IBS + CBS' : 'DAS Simples Nacional - Anexo III (serviços)'
+              }]
+            : [],
+          taxRegime: regime?.type === 'simples' ? TaxRegime.SIMPLES_NACIONAL
+            : regime?.type === 'real' ? TaxRegime.LUCRO_REAL
+            : TaxRegime.LUCRO_PRESUMIDO
+        };
+      })(),
       variables: {
         inflation: {
           annualRate: 4.5,

@@ -38,7 +38,9 @@ const CPP_BAND_COLOR: [number, number] = [0.35, 0.9];
 
 export function PrintQuickEstimate() {
   const { taxRegimes, outsourcingConfig } = useConfigurationStore() as any;
-  const regime = (taxRegimes || []).find((r: any) => r.active) || null;
+  // Regime das Configurações Gerais e Tributárias (ou o escolhido no módulo).
+  const regime = (taxRegimes || []).find((r: any) => r.id === outsourcingConfig?.taxRegimeId)
+    || (taxRegimes || []).find((r: any) => r.active) || null;
   const [s, set, reset] = usePersistentState('crm-qe-print-v1', {
     ...DEFAULTS,
     marginPercent: outsourcingConfig?.margemPadrao ?? DEFAULTS.marginPercent,

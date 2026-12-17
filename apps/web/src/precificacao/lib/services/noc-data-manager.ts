@@ -3,6 +3,7 @@
  * Gerenciamento de dados do sistema de precificação NOC
  */
 
+import { defaultLabor, defaultServiceTaxes } from '@/lib/pricing/crm-defaults';
 import { NOCPricingData, NOCProjectData, MonitoredDevice, NOCTeamMember, NOCOperationalCosts, NOCSLAConfig, MonitoringConfig } from '@/lib/types/noc-pricing';
 
 export class NOCDataManager {
@@ -106,18 +107,22 @@ export class NOCDataManager {
         certificationCosts: 0,
         contingencyCosts: 0
       },
-      taxes: {
-        federalTax: 0,
-        stateTax: 0,
-        municipalTax: 0,
-        socialCharges: 0
-      },
+      // Regime ativo das Configurações Gerais e Tributárias (alíquota efetiva de serviço)
+      taxes: (() => {
+        const t = defaultServiceTaxes('noc');
+        return {
+          federalTax: Math.round((t.pis + t.cofins + t.irpj + t.csll + t.unified) * 100) / 100,
+          stateTax: 0,
+          municipalTax: t.iss,
+          socialCharges: 0
+        };
+      })(),
       variables: {
         inflationRate: 0,
         dollarRate: 0,
         profitMargin: 20,
         riskMargin: 10,
-        laborChargesPercent: 70,
+        laborChargesPercent: defaultLabor().chargesPercent,
         useMarketFloor: true
       }
     };
