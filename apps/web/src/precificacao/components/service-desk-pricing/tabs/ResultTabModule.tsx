@@ -108,7 +108,8 @@ export function ResultTabModule({
       const fallbackMargins = calculationEngine.calculateMargins(
         teamCosts.totalMonthlyCost,
         fullData.budget.margin,
-        fullData.otherCosts
+        fullData.otherCosts,
+        calculationEngine.effectiveTaxRate(fullData.taxes)
       );
       const margins = fullData.budget.totalPrice > 0
         ? {

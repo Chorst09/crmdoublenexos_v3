@@ -207,12 +207,13 @@ export function BudgetTabModule({
     totalCosts: number
   ): PricingModelComparison[] => {
     const models: PricingModelType[] = ['cost_plus_margin', 'per_agent', 'per_user', 'per_ticket', 'hybrid'];
+    const taxShare = calculationEngine.effectiveTaxRate(taxData) / 100;
     return models.map((model) => {
       const configForModel = { ...modelConfig, model };
       const contractRevenue = calculateContractRevenueByModel(configForModel, costPlusRevenue);
       const monthlyRevenue = contractRevenue / contractPeriod;
       const estimatedMargin = contractRevenue > 0
-        ? ((contractRevenue - totalCosts) / contractRevenue) * 100
+        ? ((contractRevenue - totalCosts - contractRevenue * taxShare) / contractRevenue) * 100
         : 0;
 
       return {
@@ -223,7 +224,7 @@ export function BudgetTabModule({
         estimatedMargin
       };
     });
-  }, [calculateContractRevenueByModel, contractPeriod]);
+  }, [calculateContractRevenueByModel, contractPeriod, calculationEngine, taxData]);
 
   const buildTaxSummary = useCallback((taxResult: any) => {
     const breakdown = taxResult?.breakdown || [];
@@ -246,9 +247,14 @@ export function BudgetTabModule({
     baseBudget: ConsolidatedBudget,
     modelConfig: PricingModelConfiguration
   ): ConsolidatedBudget => {
+    const taxRatePct = taxData && Object.keys(taxData).length > 0
+      ? calculationEngine.effectiveTaxRate(taxData)
+      : (baseBudget.totalPrice > 0 ? (baseBudget.taxes.total / baseBudget.totalPrice) * 100 : 0);
     const costPlusRevenue = calculationEngine.calculateMargins(
       Math.max(0, baseBudget.totalCosts || 0),
-      baseBudget.margin
+      baseBudget.margin,
+      [],
+      taxRatePct
     ).totalPrice;
 
     const selectedContractRevenue = calculateContractRevenueByModel(modelConfig, costPlusRevenue);
@@ -390,9 +396,12 @@ export function BudgetTabModule({
 
   // Calculate budget health indicators
   const budgetHealth = useMemo(() => {
-    const teamCostPercentage = localData.totalPrice > 0 ? (localData.teamCosts.total / localData.totalPrice) * 100 : 0;
+    // teamCosts.total é mensal; o preço e os demais custos são do contrato inteiro.
+    const teamContractCost = localData.teamCosts.total * contractPeriod;
+    const teamCostPercentage = localData.totalPrice > 0 ? (teamContractCost / localData.totalPrice) * 100 : 0;
     const taxPercentage = localData.totalPrice > 0 ? (localData.taxes.total / localData.totalPrice) * 100 : 0;
-    const marginPercentage = localData.totalPrice > 0 ? ((localData.totalPrice - localData.totalCosts) / localData.totalPrice) * 100 : 0;
+    // Margem líquida: desconta custos e impostos sobre a receita.
+    const marginPercentage = localData.totalPrice > 0 ? ((localData.totalPrice - localData.totalCosts - localData.taxes.total) / localData.totalPrice) * 100 : 0;
 
     return {
       teamCostPercentage,
@@ -405,7 +414,7 @@ export function BudgetTabModule({
         ...(taxPercentage > 35 ? ['Carga tributária elevada'] : [])
       ]
     };
-  }, [localData]);
+  }, [localData, contractPeriod]);
 
   const pricingModelConfig = useMemo(
     () => sanitizePricingModelConfig(localData.pricingModel),
@@ -419,11 +428,13 @@ export function BudgetTabModule({
 
     const costPlusRevenue = calculationEngine.calculateMargins(
       Math.max(0, localData.totalCosts || 0),
-      localData.margin
+      localData.margin,
+      [],
+      calculationEngine.effectiveTaxRate(taxData)
     ).totalPrice;
 
     return buildPricingModelComparisons(pricingModelConfig, costPlusRevenue, localData.totalCosts);
-  }, [localData, calculationEngine, pricingModelConfig, buildPricingModelComparisons]);
+  }, [localData, calculationEngine, pricingModelConfig, buildPricingModelComparisons, taxData]);
 
   const selectedPricingModelComparison = useMemo(
     () => pricingModelComparisons.find((item) => item.model === pricingModelConfig.model),
@@ -473,7 +484,7 @@ export function BudgetTabModule({
       suggestions.push('Analise possibilidade de otimizar a equipe');
     }
     
-    if (localData.taxes.total > localData.teamCosts.total * 0.3) {
+    if (localData.taxes.total > localData.teamCosts.total * contractPeriod * 0.3) {
       suggestions.push('Revise a estratégia tributária');
     }
 
@@ -669,9 +680,9 @@ export function BudgetTabModule({
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{formatCurrency(localData.teamCosts.total)}</div>
+                <div className="text-2xl font-bold">{formatCurrency(localData.teamCosts.total * contractPeriod)}</div>
                 <p className="text-xs text-muted-foreground">
-                  {formatPercentage(budgetHealth.teamCostPercentage)} do total
+                  {formatCurrency(localData.teamCosts.total)}/mês · {formatPercentage(budgetHealth.teamCostPercentage)} do preço
                 </p>
               </CardContent>
             </Card>

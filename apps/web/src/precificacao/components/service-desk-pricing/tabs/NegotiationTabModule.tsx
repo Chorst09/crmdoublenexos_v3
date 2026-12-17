@@ -190,7 +190,8 @@ export function NegotiationTabModule({
     const margins = calculationEngine.calculateMargins(
       teamCosts.totalMonthlyCost,
       adjustedData.budget.margin,
-      adjustedData.otherCosts
+      adjustedData.otherCosts,
+      calculationEngine.effectiveTaxRate(adjustedData.taxes)
     );
     const negotiatedPriceAdjustment = [...adjustments]
       .reverse()
