@@ -10,7 +10,6 @@ import { ROLES, getDefaultRouteForUser } from './utils/permissions';
 const AppShell = lazy(() => import('./layout/AppShell'));
 const DashboardGeral = lazy(() => import('./pages/DashboardGeral'));
 const DashboardHome = lazy(() => import('./pages/DashboardHome'));
-const LandingPreview = lazy(() => import('./pages/LandingPreview'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Empresas = lazy(() => import('./pages/Empresas'));
 const Oportunidades = lazy(() => import('./pages/Oportunidades'));
@@ -112,7 +111,7 @@ export default function App() {
       <Suspense fallback={<div role="status" className="min-h-screen grid place-items-center bg-[rgb(var(--crm-surface-2-rgb)_/_1)] text-[rgb(var(--crm-ink-rgb)_/_1)]">Carregando módulo...</div>}>
       <Routes>
         <Route path="/" element={<DashboardHome />} />
-        <Route path="/landing-preview" element={<LandingPreview />} />
+        <Route path="/landing-preview" element={<Navigate to="/" replace />} />
         <Route path="/login" element={<Login />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/setup" element={<Setup />} />
