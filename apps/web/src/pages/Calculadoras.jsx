@@ -29,12 +29,16 @@ import { buildCommercialFinancialSummaryHtml } from '../utils/preSalesBudgetPrin
 import PageHeader from '../components/PageHeader';
 import Modal from '../components/Modal';
 import { buildApiUrl, getAuthHeaders } from '../config/api';
+import { syncFromCrmSettings } from '../precificacao/lib/stores/configuration-store';
 
 // Calculadoras portadas do SistemaPre_Dev (componentes separados, lazy).
 // Não participam do fluxo Vendas/Locação/Serviços (currentTab/modal próprios).
 const NOCPricingSystem = lazy(() => import('../precificacao/components/noc-pricing').then((m) => ({ default: m.NOCPricingSystem })));
 const ServiceDeskPricingSystem = lazy(() => import('../precificacao/components/service-desk-pricing/ServiceDeskPricingSystem').then((m) => ({ default: m.ServiceDeskPricingSystem })));
 const PrinterModuleWrapper = lazy(() => import('../precificacao/components/printer-outsourcing').then((m) => ({ default: m.PrinterModuleWrapper })));
+const ManagedSecurityQuickEstimate = lazy(() => import('../precificacao/components/quick-estimate').then((m) => ({ default: m.ManagedSecurityQuickEstimate })));
+const ServiceDeskQuickEstimate = lazy(() => import('../precificacao/components/quick-estimate').then((m) => ({ default: m.ServiceDeskQuickEstimate })));
+const PrintQuickEstimate = lazy(() => import('../precificacao/components/quick-estimate').then((m) => ({ default: m.PrintQuickEstimate })));
 
 const CALCULATOR_SETTINGS_STORAGE_KEY = 'crm-calculadoras-settings-v1';
 const CALCULATOR_PROPOSALS_STORAGE_KEY = 'crm-calculadoras-propostas-v1';
@@ -1371,6 +1375,12 @@ export default function Calculadoras({
     || calculatorSettings.regimesTributarios[0];
   const regimeAtivoId = regimeAtivoHeader?.id || calculatorSettings.regimesTributarios[0]?.id || 'LUCRO_PRESUMIDO';
 
+  // Fonte única: NOC/SOC/SIEM, Service Desk e Outsourcing usam o regime
+  // tributário e a mão de obra destas Configurações Gerais e Tributárias.
+  useEffect(() => {
+    syncFromCrmSettings(calculatorSettings);
+  }, [calculatorSettings]);
+
   useEffect(() => {
     try {
       const stored = localStorage.getItem(CALCULATOR_SETTINGS_STORAGE_KEY);
@@ -1716,21 +1726,24 @@ export default function Calculadoras({
       title: 'Venda (Sales)',
       description: 'Precificação baseada em custos, impostos e margem de lucro',
       icon: Package,
-      iconBg: 'bg-blue-500'
+      accent: '#2563eb',
+      tags: ['Markup por divisor', 'ICMS interestadual', 'DIFAL']
     },
     {
       id: 'locacao',
       title: 'Locação (MaaS/Rental)',
       description: 'Cálculo de mensalidade baseado em depreciação e ROI',
       icon: Home,
-      iconBg: 'bg-green-500'
+      accent: '#16a34a',
+      tags: ['PMT financeiro', 'Payback', 'VPL']
     },
     {
       id: 'servicos',
       title: 'Serviços (Service/SaaS)',
       description: 'Precificação por hora/homem e custos de projeto',
       icon: Wrench,
-      iconBg: 'bg-purple-500'
+      accent: '#7c3aed',
+      tags: ['Hora/homem', 'Encargos CLT', 'Recorrente ou pontual']
     }
   ];
 
@@ -1738,23 +1751,26 @@ export default function Calculadoras({
     {
       id: 'noc-soc-siem',
       title: 'NOC / SOC / SIEM',
-      description: 'Precificação de monitoramento, segurança gerenciada e SIEM',
+      description: 'Monitoramento de rede, segurança gerenciada (MDR) e SIEM',
       icon: ShieldCheck,
-      iconBg: 'bg-cyan-600'
+      accent: '#0891b2',
+      tags: ['Por dispositivo', 'Por ativo', 'Por GB/dia']
     },
     {
       id: 'service-desk',
       title: 'Service Desk',
-      description: 'Dimensionamento e precificação de central de serviços',
+      description: 'Dimensionamento de equipe e preço por usuário e por chamado',
       icon: Headset,
-      iconBg: 'bg-orange-500'
+      accent: '#ea580c',
+      tags: ['Erlang C', 'Shrinkage', 'Por usuário']
     },
     {
       id: 'outsourcing-impressao',
       title: 'Outsourcing de Impressão',
       description: 'Locação de impressoras, suprimentos e custo por página',
       icon: Printer,
-      iconBg: 'bg-emerald-600'
+      accent: '#059669',
+      tags: ['Custo por página', 'Franquia + excedente', 'Clique']
     }
   ];
 
@@ -3785,42 +3801,69 @@ export default function Calculadoras({
         </section>
 
         {showCalculatorCards ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {calculadoras.map((calc) => (
-              <button
-                key={calc.id}
-                type="button"
-                className="crm-card group min-h-[150px] p-5 text-left transition-all hover:-translate-y-0.5"
-                onClick={() => abrirCalculadora(calc.id)}
-              >
-                <div className="flex h-full items-start gap-4">
-                  <div className={`w-12 h-12 shrink-0 rounded-xl flex items-center justify-center ${calc.iconBg} shadow-lg shadow-black/20`}>
-                    <calc.icon className="w-6 h-6 text-[rgb(var(--crm-ink-rgb)_/_1)]" />
+          <div className="space-y-8">
+            {[
+              {
+                key: 'modelos',
+                title: 'Modelos de negócio',
+                subtitle: 'Venda, locação e serviços com o regime tributário e as propostas do CRM.',
+                items: calculadoras,
+                onOpen: (id) => abrirCalculadora(id),
+                isNew: false
+              },
+              {
+                key: 'gerenciados',
+                title: 'Serviços gerenciados',
+                subtitle: 'Calculadoras especializadas com estimativa rápida de mercado e fluxo detalhado.',
+                items: calculadorasExternas,
+                onOpen: (id) => setExternalCalc(id),
+                isNew: true
+              }
+            ].map((group) => (
+              <section key={group.key} aria-labelledby={`calc-group-${group.key}`}>
+                <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h2 id={`calc-group-${group.key}`} className="text-lg font-semibold text-[var(--crm-ink)]">{group.title}</h2>
+                    <p className="text-sm text-[var(--crm-muted)]">{group.subtitle}</p>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="text-base font-semibold text-[var(--crm-ink)]">{calc.title}</h3>
-                    <p className="mt-2 text-sm leading-relaxed text-[var(--crm-muted)]">{calc.description}</p>
-                  </div>
+                  <span className="text-xs font-medium text-[var(--crm-muted)]">{group.items.length} calculadoras</span>
                 </div>
-              </button>
-            ))}
-            {calculadorasExternas.map((calc) => (
-              <button
-                key={calc.id}
-                type="button"
-                className="crm-card group min-h-[150px] p-5 text-left transition-all hover:-translate-y-0.5"
-                onClick={() => setExternalCalc(calc.id)}
-              >
-                <div className="flex h-full items-start gap-4">
-                  <div className={`w-12 h-12 shrink-0 rounded-xl flex items-center justify-center ${calc.iconBg} shadow-lg shadow-black/20`}>
-                    <calc.icon className="w-6 h-6 text-[rgb(var(--crm-ink-rgb)_/_1)]" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-base font-semibold text-[var(--crm-ink)]">{calc.title}</h3>
-                    <p className="mt-2 text-sm leading-relaxed text-[var(--crm-muted)]">{calc.description}</p>
-                  </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {group.items.map((calc) => (
+                    <button
+                      key={calc.id}
+                      type="button"
+                      className="calc-card group"
+                      style={{ '--calc-accent': calc.accent }}
+                      onClick={() => group.onOpen(calc.id)}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="calc-icon flex h-12 w-12 shrink-0 items-center justify-center rounded-xl">
+                          <calc.icon className="h-6 w-6" />
+                        </span>
+                        {group.isNew ? (
+                          <span className="rounded-full bg-[var(--crm-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--crm-accent)]">Novo</span>
+                        ) : null}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-base font-semibold text-[var(--crm-ink)]">{calc.title}</h3>
+                        <p className="mt-1.5 text-sm leading-relaxed text-[var(--crm-muted)]">{calc.description}</p>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {calc.tags.map((tag) => (
+                          <span key={tag} className="rounded-md border border-[var(--crm-border)] bg-[var(--crm-surface-2)] px-2 py-0.5 text-[11px] font-medium text-[var(--crm-muted)]">
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                      <span className="calc-cta inline-flex items-center gap-1.5 text-sm font-semibold">
+                        Abrir calculadora
+                        <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                      </span>
+                    </button>
+                  ))}
                 </div>
-              </button>
+              </section>
             ))}
           </div>
         ) : null}
@@ -5599,8 +5642,16 @@ export default function Calculadoras({
               Carregando calculadora...
             </div>
           )}>
-            {externalCalc === 'noc-soc-siem' ? <NOCPricingSystem onBack={() => setExternalCalc(null)} /> : null}
-            {externalCalc === 'service-desk' ? <ServiceDeskPricingSystem onBack={() => setExternalCalc(null)} /> : null}
+            {externalCalc ? (
+              <div className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6">
+                {externalCalc === 'noc-soc-siem' ? <ManagedSecurityQuickEstimate /> : null}
+                {externalCalc === 'service-desk' ? <ServiceDeskQuickEstimate /> : null}
+                {externalCalc === 'outsourcing-impressao' ? <PrintQuickEstimate /> : null}
+                <p className="mt-6 text-[11px] font-semibold uppercase tracking-wider text-[var(--crm-muted)]">Fluxo detalhado da proposta</p>
+              </div>
+            ) : null}
+            {externalCalc === 'noc-soc-siem' ? <NOCPricingSystem /> : null}
+            {externalCalc === 'service-desk' ? <ServiceDeskPricingSystem /> : null}
             {externalCalc === 'outsourcing-impressao' ? <PrinterModuleWrapper /> : null}
           </Suspense>
         </div>

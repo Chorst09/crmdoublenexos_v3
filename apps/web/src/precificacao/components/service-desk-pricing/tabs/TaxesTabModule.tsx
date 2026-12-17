@@ -17,6 +17,10 @@ import { TaxConfiguration, TabValidationStatus, CustomTax, TaxRegime } from '@/l
 import { ServiceDeskCalculationEngine } from '@/lib/services/service-desk-calculation-engine';
 import { TaxTemplateService, TaxTemplate } from '@/lib/services/tax-template-service';
 import { useConfigurationStore } from '@/lib/stores/configuration-store';
+import { effectiveServiceTaxRates } from '@/lib/pricing/tax-rates';
+
+const SIMPLES_DAS_NAME = 'Simples Nacional (DAS)';
+const IVA_NAME = 'IVA (IBS + CBS)';
 
 export interface TaxesTabModuleProps {
   data: TaxConfiguration;
@@ -58,31 +62,28 @@ export function TaxesTabModule({ data, onUpdate, onAutoSave, validation, isLoadi
 
   const fillRatesFromCentralRegime = (regime: typeof centralRegime) => {
     if (!regime) return;
-    if (regime.type === 'iva') {
-      onUpdate({
-        ...data,
-        pis: 0,
-        cofins: 0,
-        ir: 0,
-        csll: 0,
-        icms: 0,
-        iss: 0,
-        taxRegime: TaxRegime.LUCRO_PRESUMIDO,
-      });
-    } else {
-      onUpdate({
-        ...data,
-        pis: regime.pis || 0,
-        cofins: regime.cofins || 0,
-        ir: regime.irpj || 0,
-        csll: regime.csll || 0,
-        icms: regime.icms || 0,
-        iss: regime.iss || 0,
-        taxRegime: regime.type === 'simples' ? TaxRegime.SIMPLES_NACIONAL
-                  : regime.type === 'real' ? TaxRegime.LUCRO_REAL
-                  : TaxRegime.LUCRO_PRESUMIDO,
-      });
+    // Alíquotas EFETIVAS sobre o faturamento de serviço: IRPJ/CSLL na base
+    // presumida (32%), sem ICMS; Simples Nacional pelo DAS do Anexo III.
+    const rates = effectiveServiceTaxRates(regime);
+    const customTaxes = (data.customTaxes || []).filter(tax => tax.name !== SIMPLES_DAS_NAME && tax.name !== IVA_NAME);
+    if (rates.unified > 0) {
+      customTaxes.push(regime.type === 'iva'
+        ? { name: IVA_NAME, rate: rates.unified, calculationBase: 'revenue', description: 'Reforma tributária: IBS + CBS' }
+        : { name: SIMPLES_DAS_NAME, rate: rates.unified, calculationBase: 'revenue', description: 'DAS Simples Nacional - Anexo III (serviços)' });
     }
+    onUpdate({
+      ...data,
+      pis: rates.pis,
+      cofins: rates.cofins,
+      ir: rates.irpj,
+      csll: rates.csll,
+      icms: 0,
+      iss: rates.iss,
+      customTaxes,
+      taxRegime: regime.type === 'simples' ? TaxRegime.SIMPLES_NACIONAL
+                : regime.type === 'real' ? TaxRegime.LUCRO_REAL
+                : TaxRegime.LUCRO_PRESUMIDO,
+    });
   };
 
   const handleToggleSync = (checked: boolean) => {

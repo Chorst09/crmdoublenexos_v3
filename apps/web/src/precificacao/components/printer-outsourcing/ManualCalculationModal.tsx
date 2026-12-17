@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Plus, X, Calculator, Printer, Package, Percent, Info, Server, Save } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useConfigurationStore } from './adapters/configuration-store';
+import { effectiveRentalTaxRates } from '@/lib/pricing/tax-rates';
 
 interface Suprimento {
   id: string;
@@ -104,18 +105,9 @@ export function ManualCalculationModal({ onClose, onSave }: ManualCalculationMod
   );
 
   const calcularAliquotaImpostos = () => {
-    let aliquotaImpostos = 0;
-    if (regimeSelecionado) {
-      if (regimeSelecionado.type === 'iva') {
-        aliquotaImpostos = regimeSelecionado.ivaTotal;
-      } else if (regimeSelecionado.type === 'simples') {
-        aliquotaImpostos = regimeSelecionado.anexoI;
-      } else {
-        aliquotaImpostos = (regimeSelecionado.icms || 0) + (regimeSelecionado.pis || 0) + (regimeSelecionado.cofins || 0) + 1.2;
-      }
-    }
-
-    return aliquotaImpostos / 100;
+    // Locação de bens móveis: sem ICMS e sem ISS; IRPJ/CSLL na base presumida;
+    // Simples Nacional no Anexo III.
+    return effectiveRentalTaxRates(regimeSelecionado).total / 100;
   };
 
   const calcularDivisorLocacao = () => {
@@ -463,8 +455,12 @@ export function ManualCalculationModal({ onClose, onSave }: ManualCalculationMod
         custoTotalPorPagina = custoTotalMono;
       }
     }
-    const valorPaginaExcedenteMono = modalidadeLocacao === 'franquia' ? custoSuprimentosMono : 0;
-    const valorPaginaExcedenteColor = modalidadeLocacao === 'franquia' && isColorida ? custoSuprimentosColor : 0;
+    // Página excedente e clique variável com mark-up (impostos + comissão +
+    // operacional + margem). Antes eram cobrados pelo custo do suprimento.
+    const divisorPagina = calcularDivisorLocacao();
+    const comMarkup = (custo: number) => (divisorPagina > 0.05 ? custo / divisorPagina : custo);
+    const valorPaginaExcedenteMono = modalidadeLocacao === 'franquia' ? comMarkup(custoSuprimentosMono) : 0;
+    const valorPaginaExcedenteColor = modalidadeLocacao === 'franquia' && isColorida ? comMarkup(custoSuprimentosColor) : 0;
 
     // 7. Custos Mensais e Anuais
     let custoMensal = 0;
@@ -480,7 +476,7 @@ export function ManualCalculationModal({ onClose, onSave }: ManualCalculationMod
       custoTotalContrato = custoMensal * prazoContrato;
     } else {
       // Por página: locação fixa + custo variável somente quando houver volume informado
-      custoVariavelMensal = volumeMensal > 0 ? custoTotalPorPagina * volumeMensal : 0;
+      custoVariavelMensal = volumeMensal > 0 ? comMarkup(custoTotalPorPagina) * volumeMensal : 0;
       custoMensal = valorLocacaoComRateioInfra + infraestruturaMensalSeparada + custoVariavelMensal;
       custoAnual = custoMensal * 12;
       custoTotalContrato = custoMensal * prazoContrato;
@@ -588,12 +584,7 @@ export function ManualCalculationModal({ onClose, onSave }: ManualCalculationMod
       // Regime Tributário
       regimeTributarioId,
       regimeTributarioNome: regimeSelecionado?.name || null,
-      regimeTributarioAliquota: (() => {
-        if (!regimeSelecionado) return 0;
-        if (regimeSelecionado.type === 'iva') return regimeSelecionado.ivaTotal;
-        if (regimeSelecionado.type === 'simples') return regimeSelecionado.anexoI;
-        return regimeSelecionado.icms + regimeSelecionado.pis + regimeSelecionado.cofins + 1.2;
-      })(),
+      regimeTributarioAliquota: effectiveRentalTaxRates(regimeSelecionado).total,
       // Parâmetros de cálculo
       comissaoVenda: outsourcingConfig.comissaoVenda,
       custosOperacionais: outsourcingConfig.custosOperacionais,
@@ -1316,22 +1307,23 @@ export function ManualCalculationModal({ onClose, onSave }: ManualCalculationMod
                     ))}
                   </select>
                   {regimeSelecionado && (
-                    <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-                      {regimeSelecionado.type === 'iva' ? (
-                        <>
-                          <span className="text-blue-200">CBS: {regimeSelecionado.ivaCbs}%</span>
-                          <span className="text-blue-200">IBS: {regimeSelecionado.ivaIbs}%</span>
-                          <span className="text-blue-200 font-bold">Total IVA: {regimeSelecionado.ivaTotal}%</span>
-                        </>
-                      ) : regimeSelecionado.type === 'simples' ? (
-                        <span className="text-green-200">Alíquota: {regimeSelecionado.anexoI}% (Anexo I)</span>
-                      ) : (
-                        <>
-                          <span className="text-blue-200">ICMS: {regimeSelecionado.icms}%</span>
-                          <span className="text-blue-200">PIS: {regimeSelecionado.pis}%</span>
-                          <span className="text-blue-200">COFINS: {regimeSelecionado.cofins}%</span>
-                        </>
-                      )}
+                    <div className="mt-2 space-y-1 text-xs">
+                      {(() => {
+                        const rates = effectiveRentalTaxRates(regimeSelecionado);
+                        return (
+                          <>
+                            <div className="flex flex-wrap gap-x-3 gap-y-1 text-blue-200">
+                              {rates.unified > 0 && <span>{regimeSelecionado.type === 'iva' ? 'IBS+CBS' : 'DAS Anexo III'}: {rates.unified.toFixed(2)}%</span>}
+                              {rates.pis > 0 && <span>PIS: {rates.pis.toFixed(2)}%</span>}
+                              {rates.cofins > 0 && <span>COFINS: {rates.cofins.toFixed(2)}%</span>}
+                              {rates.irpj > 0 && <span>IRPJ: {rates.irpj.toFixed(2)}%</span>}
+                              {rates.csll > 0 && <span>CSLL: {rates.csll.toFixed(2)}%</span>}
+                              <span className="font-bold">Total locação: {rates.total.toFixed(2)}%</span>
+                            </div>
+                            <p className="text-muted-foreground">Locação de bens móveis: sem ICMS e sem ISS.</p>
+                          </>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>

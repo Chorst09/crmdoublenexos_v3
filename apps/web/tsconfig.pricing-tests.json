@@ -1,0 +1,12 @@
+{
+  "//": "Usado só para rodar os testes do motor de precificação com tsx (resolve o alias @ do Vite).",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": { "@/*": ["src/precificacao/*"] },
+    "jsx": "react-jsx",
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "target": "es2020"
+  }
+}

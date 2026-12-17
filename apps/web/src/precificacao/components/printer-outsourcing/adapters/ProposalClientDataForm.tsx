@@ -127,7 +127,7 @@ export function ProposalClientDataForm({ onSubmit, onBack, onSkip, moduleType, i
                   <Input
                     value={formData.clientName}
                     onChange={(e) => handleChange('clientName', e.target.value)}
-                    placeholder="CARLOS HORST"
+                    placeholder="Nome do contato no cliente"
                     className="bg-card/90 border-border text-foreground placeholder:text-muted-foreground"
                     required
                   />
@@ -208,7 +208,7 @@ export function ProposalClientDataForm({ onSubmit, onBack, onSkip, moduleType, i
                   <Input
                     value={formData.projectName}
                     onChange={(e) => handleChange('projectName', e.target.value)}
-                    placeholder="CARLOS HORST"
+                    placeholder="Ex.: Outsourcing de impressão - Matriz"
                     className="bg-card/90 border-border text-foreground placeholder:text-muted-foreground"
                     required
                   />

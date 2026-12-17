@@ -198,3 +198,155 @@ function subscribe(listener: () => void) {
 export function useConfigurationStore(): ConfigurationState {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
+
+/* ------------------------------------------------------------------ */
+/* Integração com as Configurações Gerais e Tributárias do CRM         */
+/* ------------------------------------------------------------------ */
+// As calculadoras NOC/SOC/SIEM, Service Desk e Outsourcing usam os mesmos
+// regimes tributários e parâmetros de mão de obra cadastrados no modal
+// "Configurações Gerais e Tributárias" da página Calculadoras (fonte única).
+
+interface CrmRegime {
+  id?: string
+  nome?: string
+  ativo?: boolean
+  usaReforma?: boolean
+  pis?: number
+  cofins?: number
+  csll?: number
+  irpj?: number
+  icms?: number
+  iss?: number
+  cbs?: number
+  ibs?: number
+  is?: number
+  iva?: number
+  basePresuncaoVenda?: number
+  basePresuncaoServico?: number
+  anexoI?: number
+  anexoIII?: number
+}
+
+export interface CrmCalculatorSettings {
+  regimesTributarios?: CrmRegime[]
+  maoDeObra?: {
+    encargos?: Record<string, number>
+    beneficios?: Record<string, number>
+    encargosPercentual?: number
+  }
+}
+
+export interface CrmLaborDefaults {
+  chargesPercent: number
+  benefits: number
+}
+
+const toNum = (v: unknown, fallback = 0) => {
+  const n = Number(v)
+  return Number.isFinite(n) ? n : fallback
+}
+
+function resolveCrmRegimeType(regime: CrmRegime): TaxRegime['type'] {
+  const id = String(regime.id || '').toUpperCase()
+  const nome = String(regime.nome || '').toLowerCase()
+  const reforma = Boolean(regime.usaReforma) || id.startsWith('REFORMA_')
+  const legacy = toNum(regime.pis) + toNum(regime.cofins)
+  // Transição: PIS/COFINS continuam valendo (CBS/IBS compensáveis), como na calculadora de Serviços.
+  if (reforma && legacy <= 0) return 'iva'
+  if (id === 'LUCRO_REAL' || nome.includes('real')) return 'real'
+  if (id === 'SIMPLES_NACIONAL' || nome.includes('simples')) return 'simples'
+  if (id === 'MEI' || nome.includes('mei')) return 'mei'
+  return 'presumido'
+}
+
+export function mapCrmRegimes(regimes: CrmRegime[] = []): TaxRegime[] {
+  const now = new Date()
+  const mapped = regimes.map((regime, index): TaxRegime => {
+    const cbs = toNum(regime.cbs)
+    const ibs = toNum(regime.ibs)
+    return {
+      id: String(regime.id || `REGIME_${index + 1}`),
+      name: String(regime.nome || `Regime ${index + 1}`),
+      type: resolveCrmRegimeType(regime),
+      active: Boolean(regime.ativo),
+      pis: toNum(regime.pis),
+      cofins: toNum(regime.cofins),
+      csll: toNum(regime.csll),
+      irpj: toNum(regime.irpj),
+      icms: toNum(regime.icms),
+      iss: toNum(regime.iss),
+      basePresuncaoVenda: toNum(regime.basePresuncaoVenda, 8),
+      basePresuncaoServico: toNum(regime.basePresuncaoServico, 32),
+      anexoI: toNum(regime.anexoI),
+      anexoIII: toNum(regime.anexoIII),
+      meiTaxa: 0,
+      ivaCbs: cbs,
+      ivaIbs: ibs,
+      ivaTotal: cbs + ibs > 0 ? cbs + ibs + toNum(regime.is) : toNum(regime.iva),
+      createdAt: now,
+      updatedAt: now,
+    }
+  })
+  if (mapped.length > 0 && !mapped.some((r) => r.active)) mapped[0].active = true
+  return mapped
+}
+
+export function mapCrmLabor(settings?: CrmCalculatorSettings | null): CrmLaborDefaults | null {
+  const labor = settings?.maoDeObra
+  if (!labor) return null
+  const encargos = labor.encargos ? Object.values(labor.encargos).reduce((s, v) => s + toNum(v), 0) : toNum(labor.encargosPercentual, 70)
+  const beneficios = labor.beneficios ? Object.values(labor.beneficios).reduce((s, v) => s + toNum(v), 0) : 0
+  return { chargesPercent: Math.round(encargos * 100) / 100, benefits: Math.round(beneficios * 100) / 100 }
+}
+
+const CRM_SETTINGS_KEY = 'crm-calculadoras-settings-v1'
+let crmLabor: CrmLaborDefaults | null = null
+
+/** Parâmetros de mão de obra das Configurações Gerais (encargos % e benefícios R$/pessoa). */
+export function getCrmLaborDefaults(): CrmLaborDefaults | null {
+  if (crmLabor) return crmLabor
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(CRM_SETTINGS_KEY) : null
+    crmLabor = raw ? mapCrmLabor(JSON.parse(raw)) : null
+  } catch {
+    crmLabor = null
+  }
+  return crmLabor
+}
+
+/**
+ * Aplica as Configurações Gerais e Tributárias do CRM nas calculadoras de
+ * serviços gerenciados. Chamado pela página Calculadoras sempre que as
+ * configurações carregam ou são salvas.
+ */
+export function syncFromCrmSettings(settings?: CrmCalculatorSettings | null) {
+  if (!settings) return
+  const labor = mapCrmLabor(settings)
+  if (labor) crmLabor = labor
+  const regimes = mapCrmRegimes(settings.regimesTributarios || [])
+  if (regimes.length === 0) return
+  const ids = new Set(regimes.map((r) => r.id))
+  const keep = (config: ModuleTaxConfig) =>
+    config.taxRegimeId && ids.has(config.taxRegimeId) ? config : { ...config, taxRegimeId: null }
+  setState({
+    taxRegimes: regimes,
+    nocConfig: keep(dataState.nocConfig),
+    serviceDeskConfig: keep(dataState.serviceDeskConfig),
+    outsourcingConfig: keep(dataState.outsourcingConfig as unknown as ModuleTaxConfig) as unknown as OutsourcingConfig,
+  })
+}
+
+// Carga inicial: se a página já salvou configurações, elas valem desde o primeiro render.
+try {
+  if (typeof window !== 'undefined') {
+    const raw = window.localStorage.getItem(CRM_SETTINGS_KEY)
+    if (raw) syncFromCrmSettings(JSON.parse(raw))
+  }
+} catch {
+  // ignora configurações corrompidas; Calculadoras.jsx sincroniza de novo ao montar.
+}
+
+/** Leitura fora de componentes React (ex.: valores iniciais dos data-managers). */
+export function getConfigurationSnapshot(): ConfigurationState {
+  return getSnapshot()
+}

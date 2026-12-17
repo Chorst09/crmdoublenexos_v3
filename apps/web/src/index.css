@@ -1945,3 +1945,56 @@ h4 {
 .dark .precificacao-module .text-green-900 {
   color: rgb(74 222 128);
 }
+
+/* ============================================================
+   Estimativa rápida das calculadoras (quick-estimate)
+   Segmentos: slots categóricos validados (azul, laranja, aqua, amarelo).
+   ============================================================ */
+.qe-seg-1 { background-color: #257de0; }
+.qe-seg-2 { background-color: #f47230; }
+.qe-seg-3 { background-color: #00b894; }
+.qe-seg-4 { background-color: #f2a600; }
+.dark .qe-seg-1 { background-color: #338ced; }
+.dark .qe-seg-2 { background-color: #e76624; }
+.dark .qe-seg-3 { background-color: #00a888; }
+.dark .qe-seg-4 { background-color: #d28e05; }
+.qe-band { background-color: rgb(0 184 148 / 0.35); }
+.dark .qe-band { background-color: rgb(0 168 136 / 0.45); }
+.qe-shell thead th { background-color: rgb(var(--crm-surface-2-rgb) / 0.85); color: var(--crm-muted); }
+
+/* Cards da página de calculadoras */
+.calc-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 210px;
+  padding: 20px;
+  text-align: left;
+  border-radius: 18px;
+  border: 1px solid var(--crm-border);
+  background: var(--crm-surface);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.calc-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  border-radius: 18px 18px 0 0;
+  background: var(--calc-accent, var(--crm-accent));
+  opacity: .85;
+}
+.calc-card:hover,
+.calc-card:focus-visible {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--calc-accent, var(--crm-accent)) 45%, var(--crm-border));
+  box-shadow: 0 14px 32px -18px color-mix(in srgb, var(--calc-accent, var(--crm-accent)) 55%, transparent);
+  outline: none;
+}
+.calc-card .calc-cta { color: var(--calc-accent, var(--crm-accent)); }
+.calc-card .calc-icon {
+  background: color-mix(in srgb, var(--calc-accent, var(--crm-accent)) 14%, transparent);
+  color: var(--calc-accent, var(--crm-accent));
+}
+.dark .calc-card .calc-icon { background: color-mix(in srgb, var(--calc-accent, var(--crm-accent)) 22%, transparent); }

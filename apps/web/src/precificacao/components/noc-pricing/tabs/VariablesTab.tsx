@@ -12,6 +12,8 @@ interface VariablesTabProps {
     dollarRate: number;
     profitMargin: number;
     riskMargin: number;
+    laborChargesPercent?: number;
+    useMarketFloor?: boolean;
   };
   calculations?: {
     monthlyTotalCost?: number;
@@ -130,6 +132,37 @@ export function VariablesTab({ data, calculations, onChange }: VariablesTabProps
               </div>
               <p className="text-xs text-muted-foreground">Recomendado: <strong>5% – 15%</strong></p>
             </div>
+          </div>
+
+          {/* Encargos e piso de mercado */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="space-y-2">
+              <Label className="text-sm font-medium">Encargos trabalhistas CLT (% sobre salário)</Label>
+              <Input
+                type="number"
+                min={0}
+                max={150}
+                step={1}
+                value={data.laborChargesPercent ?? 70}
+                onChange={e => handleChange('laborChargesPercent', parseFloat(e.target.value.replace(',', '.')) || 0)}
+                className="h-10"
+              />
+              <p className="text-xs text-muted-foreground">INSS, FGTS, férias + 1/3, 13º e provisões. Referência: <strong>60% – 80%</strong>.</p>
+            </div>
+            <label className="flex items-start gap-3 rounded-xl border border-border/70 p-4 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4"
+                checked={data.useMarketFloor ?? true}
+                onChange={e => handleChange('useMarketFloor', e.target.checked)}
+              />
+              <span>
+                <span className="block text-sm font-medium">Usar referência de mercado como preço mínimo</span>
+                <span className="block text-xs text-muted-foreground mt-1">
+                  Ligado: o preço final nunca fica abaixo da referência de mercado. Desligado: o preço segue só custo + margens + impostos.
+                </span>
+              </span>
+            </label>
           </div>
 
           {/* Indicador de margem total */}

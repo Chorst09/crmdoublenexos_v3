@@ -37,11 +37,18 @@ export class TaxTemplateService {
         icms: 0,
         pis: 0,
         cofins: 0,
-        iss: 2.0,
+        iss: 0, // ISS já está dentro do DAS
         ir: 0,
         csll: 0
       },
-      customTaxes: [],
+      customTaxes: [
+        {
+          name: 'Simples Nacional (DAS)',
+          rate: 6.0,
+          calculationBase: 'revenue',
+          description: 'DAS Anexo III, 1ª faixa (ajuste conforme o faturamento dos últimos 12 meses)'
+        }
+      ],
       description: 'Configuração padrão para empresas do Simples Nacional em São Paulo',
       category: 'municipal',
       lastUpdated: new Date(),
@@ -53,12 +60,12 @@ export class TaxTemplateService {
       region: 'Rio de Janeiro, RJ',
       taxRegime: TaxRegime.LUCRO_PRESUMIDO,
       taxes: {
-        icms: 18.0,
+        icms: 0, // ICMS não incide sobre serviços
         pis: 0.65,
         cofins: 3.0,
         iss: 5.0,
-        ir: 1.2,
-        csll: 1.08
+        ir: 4.8, // 15% × base presumida de 32% (serviços)
+        csll: 2.88 // 9% × 32%
       },
       customTaxes: [],
       description: 'Configuração padrão para empresas do Lucro Presumido no Rio de Janeiro',
@@ -72,12 +79,14 @@ export class TaxTemplateService {
       region: 'Belo Horizonte, MG',
       taxRegime: TaxRegime.LUCRO_REAL,
       taxes: {
-        icms: 18.0,
+        icms: 0, // ICMS não incide sobre serviços
         pis: 1.65,
         cofins: 7.6,
         iss: 3.0,
-        ir: 15.0,
-        csll: 9.0
+        // IRPJ (15% + 10% adicional) e CSLL (9%) incidem sobre o LUCRO; aqui
+        // projetados sobre lucro estimado de 20% da receita.
+        ir: 5.0,
+        csll: 1.8
       },
       customTaxes: [],
       description: 'Configuração padrão para empresas do Lucro Real em Minas Gerais',
@@ -91,12 +100,12 @@ export class TaxTemplateService {
       region: 'Porto Alegre, RS',
       taxRegime: TaxRegime.LUCRO_PRESUMIDO,
       taxes: {
-        icms: 17.0,
+        icms: 0, // ICMS não incide sobre serviços
         pis: 0.65,
         cofins: 3.0,
         iss: 4.0,
-        ir: 1.2,
-        csll: 1.08
+        ir: 4.8, // 15% × base presumida de 32% (serviços)
+        csll: 2.88 // 9% × 32%
       },
       customTaxes: [
         {
@@ -120,11 +129,18 @@ export class TaxTemplateService {
         icms: 0,
         pis: 0,
         cofins: 0,
-        iss: 2.5,
+        iss: 0, // ISS já está dentro do DAS
         ir: 0,
         csll: 0
       },
-      customTaxes: [],
+      customTaxes: [
+        {
+          name: 'Simples Nacional (DAS)',
+          rate: 6.0,
+          calculationBase: 'revenue',
+          description: 'DAS Anexo III, 1ª faixa (ajuste conforme o faturamento dos últimos 12 meses)'
+        }
+      ],
       description: 'Configuração para empresas do Simples Nacional no Distrito Federal',
       category: 'municipal',
       lastUpdated: new Date(),
