@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Calculator,
@@ -19,13 +19,22 @@ import {
   Pencil,
   Loader2,
   BarChart3,
-  PieChart
+  PieChart,
+  ShieldCheck,
+  Headset,
+  Printer
 } from 'lucide-react';
 import { summarizeCalculatorSnapshot } from '../utils/calculator-proposal.mjs';
 import { buildCommercialFinancialSummaryHtml } from '../utils/preSalesBudgetPrint';
 import PageHeader from '../components/PageHeader';
 import Modal from '../components/Modal';
 import { buildApiUrl, getAuthHeaders } from '../config/api';
+
+// Calculadoras portadas do SistemaPre_Dev (componentes separados, lazy).
+// Não participam do fluxo Vendas/Locação/Serviços (currentTab/modal próprios).
+const NOCPricingSystem = lazy(() => import('../precificacao/components/noc-pricing').then((m) => ({ default: m.NOCPricingSystem })));
+const ServiceDeskPricingSystem = lazy(() => import('../precificacao/components/service-desk-pricing/ServiceDeskPricingSystem').then((m) => ({ default: m.ServiceDeskPricingSystem })));
+const PrinterModuleWrapper = lazy(() => import('../precificacao/components/printer-outsourcing').then((m) => ({ default: m.PrinterModuleWrapper })));
 
 const CALCULATOR_SETTINGS_STORAGE_KEY = 'crm-calculadoras-settings-v1';
 const CALCULATOR_PROPOSALS_STORAGE_KEY = 'crm-calculadoras-propostas-v1';
@@ -1296,6 +1305,7 @@ export default function Calculadoras({
 }) {
   const navigate = useNavigate();
   const [showModal, setShowModal] = useState(false);
+  const [externalCalc, setExternalCalc] = useState(null); // 'noc-soc-siem' | 'service-desk' | 'outsourcing-impressao' | null
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showCotacaoModal, setShowCotacaoModal] = useState(false); // NOVO: Modal de seleção de cotações
   const [cotacoesDisponiveis, setCotacoesDisponiveis] = useState([]); // NOVO: Lista de cotações
@@ -1721,6 +1731,30 @@ export default function Calculadoras({
       description: 'Precificação por hora/homem e custos de projeto',
       icon: Wrench,
       iconBg: 'bg-purple-500'
+    }
+  ];
+
+  const calculadorasExternas = [
+    {
+      id: 'noc-soc-siem',
+      title: 'NOC / SOC / SIEM',
+      description: 'Precificação de monitoramento, segurança gerenciada e SIEM',
+      icon: ShieldCheck,
+      iconBg: 'bg-cyan-600'
+    },
+    {
+      id: 'service-desk',
+      title: 'Service Desk',
+      description: 'Dimensionamento e precificação de central de serviços',
+      icon: Headset,
+      iconBg: 'bg-orange-500'
+    },
+    {
+      id: 'outsourcing-impressao',
+      title: 'Outsourcing de Impressão',
+      description: 'Locação de impressoras, suprimentos e custo por página',
+      icon: Printer,
+      iconBg: 'bg-emerald-600'
     }
   ];
 
@@ -3770,6 +3804,24 @@ export default function Calculadoras({
                 </div>
               </button>
             ))}
+            {calculadorasExternas.map((calc) => (
+              <button
+                key={calc.id}
+                type="button"
+                className="crm-card group min-h-[150px] p-5 text-left transition-all hover:-translate-y-0.5"
+                onClick={() => setExternalCalc(calc.id)}
+              >
+                <div className="flex h-full items-start gap-4">
+                  <div className={`w-12 h-12 shrink-0 rounded-xl flex items-center justify-center ${calc.iconBg} shadow-lg shadow-black/20`}>
+                    <calc.icon className="w-6 h-6 text-[rgb(var(--crm-ink-rgb)_/_1)]" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-semibold text-[var(--crm-ink)]">{calc.title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-[var(--crm-muted)]">{calc.description}</p>
+                  </div>
+                </div>
+              </button>
+            ))}
           </div>
         ) : null}
 
@@ -5523,6 +5575,34 @@ export default function Calculadoras({
               Cancelar
             </button>
           </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={externalCalc !== null}
+        onClose={() => setExternalCalc(null)}
+        title={calculadorasExternas.find((calc) => calc.id === externalCalc)?.title || 'Calculadora'}
+        size="full"
+        fullBleed
+        backLabel="Voltar"
+        onBack={() => setExternalCalc(null)}
+        showCloseButton={false}
+        closeOnOverlayClick={false}
+        backgroundColor="dark"
+        contentClassName="p-0"
+        panelClassName="bg-[var(--crm-bg-base-2)]"
+      >
+        <div className="precificacao-module min-h-full bg-transparent text-[var(--crm-ink)]">
+          <Suspense fallback={(
+            <div className="flex items-center justify-center gap-2 p-10 text-[var(--crm-muted)]">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              Carregando calculadora...
+            </div>
+          )}>
+            {externalCalc === 'noc-soc-siem' ? <NOCPricingSystem onBack={() => setExternalCalc(null)} /> : null}
+            {externalCalc === 'service-desk' ? <ServiceDeskPricingSystem onBack={() => setExternalCalc(null)} /> : null}
+            {externalCalc === 'outsourcing-impressao' ? <PrinterModuleWrapper /> : null}
+          </Suspense>
         </div>
       </Modal>
     </div>
