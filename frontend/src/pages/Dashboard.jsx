@@ -27,7 +27,8 @@ import {
 
 import { Line, Doughnut } from 'react-chartjs-2';
 
-import PageHeader from '../components/PageHeader';
+import KPICard from '../components/dashboards/KPICard';
+import FunnelChart from '../components/dashboards/FunnelChart';
 import AnimatedStats from '../components/AnimatedStats';
 import GradientCard from '../components/GradientCard';
 import SalesFunnel from '../components/SalesFunnel';

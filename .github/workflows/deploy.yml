@@ -1,4 +1,4 @@
-name: Deploy CRM Nexo Integrator v2
+name: Deploy CRM Double NEXOS v3
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   deploy:
-    name: Deploy to Integrator VPS
+    name: Deploy to Production VPS
     runs-on: ubuntu-latest
 
     steps:
@@ -21,7 +21,7 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script_stop: true
           script: |
-            cd /var/www/crmnexointegrator_v2
+            cd /var/www/crmnexointegrator_3026
 
             echo ">>> Atualizando código a partir da branch main..."
             git fetch origin main
@@ -34,6 +34,6 @@ jobs:
             npm run build
 
             echo ">>> Reiniciando aplicação no PM2..."
-            pm2 reload crmnexointegrator_v2_3025 || pm2 restart crmnexointegrator_v2_3025
+            pm2 reload crmnexointegrator_3026 || pm2 restart crmnexointegrator_3026
 
             echo ">>> Deploy finalizado com sucesso!"

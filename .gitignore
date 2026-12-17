@@ -5,97 +5,77 @@ node_modules/
 
 # Testing
 coverage/
-*.lcov
-.nyc_output
 
 # Production
-dist/
 build/
-.netlify/
-.wrangler/
+dist/
+*.tsbuildinfo
 
-# Environment variables
+# Environment files
 .env
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
-.env.production
-.env*.local
+.env.dev
 
 # Logs
-logs/
-*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-lerna-debug.log*
-.pnpm-debug.log*
+logs/
+*.log
 
-# OS
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
-
-# IDE
+# Editor
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
-.project
-.classpath
-.settings/
-*.sublime-project
-*.sublime-workspace
+
+# OS
+.DS_Store
+Thumbs.db
 
 # Prisma
-**/prisma/migrations/
-!**/prisma/migrations/.gitkeep
-!apps/api/prisma/migrations/
-!apps/api/prisma/migrations/**
-
-# Temporary files
-*.tmp
-*.temp
-*.tar.gz
-.cache/
-tmp/
-tmp/pptx_extract/
-
-# Docker
-docker-compose.override.yml
+prisma/.env
+prisma/migrations/**/migration.sql
 
 # Uploads
 uploads/
-**/uploads/
-/apps/attachments/editais/
-/backend/attachments/editais/
+temp/
+tmp/
 
-# Build artifacts
-*.tsbuildinfo
+# Database backups
+*.sql
+*.dump
+!database/**/*.sql
 
-# Local source archives and backups
-SimuladoresDoublev2.zip
-*.zip
-.codex-backups/
+# Docker local dev
+docker-compose.dev.yml
+docker-compose.override.yml
+
+# Dev scripts
+scripts/seed-dev-data.js
+scripts/setup-dev-db.sh
+
+# Dev documentation
+INICIAR_AMBIENTE_DEV.md
+README_DEV_ENVIRONMENT.md
+
+# Backups locais
 .backups/
 BACKUP/
 
-# Backups de banco de dados (arquivos grandes, não versionar)
-BACKUPS/*.dump
-BACKUPS/*.sql
-BACKUPS/*.sql.gz
+# Sistema de desenvolvimento
+SistemaPre_Dev/
 
-# Local rollback copies and private database files
-.git-temp-untracked/
-.rollback-*/
-/database/imports/
-/database/backup/
-*.dump
-*.sql.gz
-*.backup
+# Outputs temporários
+output/
+
+# Kiro/Kilo
+.kiro/
+.kilo/
+
+# Package updates
+package-updates-v3.json

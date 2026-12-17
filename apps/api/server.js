@@ -173,6 +173,9 @@ app.use('/api/commissions', handleLegacyAPI('./api/commissions.js'));
 app.use('/api/gestao/analise-financeira', handleLegacyAPI('./api/financial-analysis.js'));
 app.use('/api/users', authenticateToken, handleLegacyAPI('./api/users.js'));
 app.use('/api/dashboard', handleLegacyAPI('./api/dashboard.js'));
+app.get('/api/analytics/kpis', require('./api/kpis.cjs'));
+app.get('/api/analytics/funnel', require('./api/funnel.cjs'));
+
 app.use('/api/leadScoring', handleLegacyAPI('./api/leadScoring.js'));
 app.use('/api/leadDistribution', handleLegacyAPI('./api/leadDistribution.js'));
 
