@@ -15,8 +15,8 @@ const invoke = async (route, query) => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
   const since = new Date(`${today}T12:00:00Z`); since.setUTCDate(since.getUTCDate() - 30);
   const catalog = await invoke('/fontes', {});
-  const query = { fontes: process.env.B2G_SOURCES || catalog.fontes.map(s => s.id).join(','), dataInicio: process.argv[2] || since.toISOString().slice(0, 10), dataFim: process.argv[3] || today, uf: process.argv[4] || '', cidade: process.argv[5] || '', tamanhoPagina: '20', apenasVigentes: process.env.B2G_ONLY_ACTIVE || 'false' };
+  const query = { fontes: process.env.B2G_SOURCES || catalog.fontes.filter(s => s.implementada !== false).map(s => s.id).join(','), dataInicio: process.argv[2] || since.toISOString().slice(0, 10), dataFim: process.argv[3] || today, uf: process.argv[4] || '', cidade: process.argv[5] || '', tamanhoPagina: '20', apenasVigentes: process.env.B2G_ONLY_ACTIVE || 'false' };
   const result = await invoke('/search', query);
   console.log(JSON.stringify({ query, total: result.total, fontes: result.statusFontes, filtros: result.diagnosticoFiltros, periodoConsulta: result.periodoConsulta, avisoPeriodo: result.avisoPeriodo, erros: result.erros }, null, 2));
-  if (!result.statusFontes || result.statusFontes.length !== query.fontes.split(',').length || result.statusFontes.some(s => ['error', 'partial'].includes(s.status))) process.exitCode = 1;
+  if (!result.statusFontes || result.statusFontes.filter(s => s.implementada).length !== query.fontes.split(',').length || result.statusFontes.some(s => ['error', 'partial'].includes(s.status))) process.exitCode = 1;
 })().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -8,11 +8,18 @@ import { cn } from './utils';
 import { ITProductFilterSettings } from './ITProductFilterSettings';
 
 // ─── Chave de storage compartilhada com SearchPage ───────────────────────────
-export const ACTIVE_SOURCES_KEY = 'pipeline_active_sources_v2';
+// v3: migração para "usar todas as fontes" — subconjunto salvo na v2 é
+// ignorado uma vez e o padrão volta a ser todas as implementadas ligadas.
+export const ACTIVE_SOURCES_KEY = 'pipeline_active_sources_v3';
 export const ACTIVE_SOURCES_EVENT = 'pipeline-active-sources-changed';
 
-// ─── Catálogo canônico das 10 fontes ─────────────────────────────────────────
-export const SOURCES_CATALOG = [
+// ─── Catálogo canônico: 10 implementadas + cadastradas sem worker ───────────
+export interface SourceCatalogEntry {
+  id: string; name: string; shortName: string; tipo: string; icon: string;
+  color: string; descricao: string; endpoint: string;
+  implementada?: boolean; motivoIndisponibilidade?: string;
+}
+export const SOURCES_CATALOG: SourceCatalogEntry[] = [
   {
     id: 'pncp',
     name: 'PNCP Oficial',
@@ -113,9 +120,19 @@ export const SOURCES_CATALOG = [
     descricao: 'Portal de Compras Eletrônicas do Município de Curitiba — consulta HTTP com fontes alternativas',
     endpoint: 'https://e-compras.curitiba.pr.gov.br',
   },
+  // Cadastradas sem worker de busca: aparecem como indisponíveis, com motivo,
+  // e nunca são apresentadas como consultadas.
+  { id: 'licitacoes-e', name: 'Licitações-e (Banco do Brasil)', shortName: 'Licitações-e', tipo: 'Portal', icon: '🏦', color: 'slate', descricao: 'Portal de licitações do Banco do Brasil', endpoint: '', implementada: false, motivoIndisponibilidade: 'Sem worker implementado; exige integração/contrato com o portal do Banco do Brasil.' },
+  { id: 'portal-compras-publicas', name: 'Portal de Compras Públicas', shortName: 'Compras Públicas', tipo: 'Portal', icon: '🛒', color: 'slate', descricao: 'Portal de Compras Públicas', endpoint: '', implementada: false, motivoIndisponibilidade: 'Sem worker implementado; exige integração com o portal (API/contrato a confirmar).' },
+  { id: 'bll-compras', name: 'BLL Compras', shortName: 'BLL', tipo: 'Portal autenticado', icon: '⚖️', color: 'slate', descricao: 'Bolsa de Licitações e Leilões', endpoint: '', implementada: false, motivoIndisponibilidade: 'Exige credencial/contrato BLL configurado no servidor.' },
+  { id: 'conlicitacao', name: 'ConLicitação', shortName: 'ConLicitação', tipo: 'Serviço pago', icon: '📬', color: 'slate', descricao: 'Serviço pago de alertas de licitações', endpoint: '', implementada: false, motivoIndisponibilidade: 'Exige assinatura e credencial configuradas no servidor.' },
+  { id: 'querido-diario', name: 'Querido Diário', shortName: 'Querido Diário', tipo: 'API', icon: '🗞️', color: 'slate', descricao: 'Diários oficiais municipais', endpoint: '', implementada: false, motivoIndisponibilidade: 'Sem worker implementado; exige integração com a API do Querido Diário.' },
+  { id: 'tce-pr', name: 'TCE-PR', shortName: 'TCE-PR', tipo: 'Portal', icon: '🏛️', color: 'slate', descricao: 'Tribunal de Contas do Estado do Paraná', endpoint: '', implementada: false, motivoIndisponibilidade: 'Sem worker implementado; exige integração com as consultas do TCE-PR.' },
 ];
 
-const ALL_SOURCE_IDS = SOURCES_CATALOG.map(s => s.id);
+export const IMPLEMENTED_SOURCE_IDS = SOURCES_CATALOG.filter(s => s.implementada !== false).map(s => s.id);
+export const UNAVAILABLE_SOURCES = SOURCES_CATALOG.filter(s => s.implementada === false);
+const ALL_SOURCE_IDS = IMPLEMENTED_SOURCE_IDS;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const getAuthHeaders = () => {
@@ -143,6 +160,7 @@ const STATUS_CONFIG = {
   partial: { label: 'Parcial',      icon: AlertCircle,  cls: "bg-amber-50/60 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800",       dot: 'bg-amber-400' },
   error:   { label: 'Erro',         icon: AlertCircle,  cls: "bg-red-50/60 dark:bg-red-950/60 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800",             dot: 'bg-red-400' },
   idle:    { label: 'Aguardando busca',      icon: Clock,        cls: "bg-[rgb(var(--crm-surface-rgb)_/_0.6)] text-[rgb(var(--crm-muted-rgb)_/_1)] border-[var(--crm-border)]",       dot: "bg-[rgb(var(--crm-surface-rgb)_/_1)]" },
+  indisponivel: { label: 'Indisponível', icon: AlertCircle, cls: "bg-amber-50/60 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800", dot: 'bg-amber-400' },
   paused:  { label: 'Pausado',      icon: Pause,        cls: "bg-[rgb(var(--crm-surface-rgb)_/_0.6)] text-[rgb(var(--crm-muted-rgb)_/_1)] border-[var(--crm-border)]",       dot: "bg-[rgb(var(--crm-surface-rgb)_/_1)]" },
 };
 
@@ -339,7 +357,7 @@ export function PipelineMonitor() {
                 Fontes Governamentais Monitoradas
               </h2>
               <span className="px-2.5 py-0.5 rounded-full bg-cyan-50/60 dark:bg-cyan-900/60 border border-cyan-200/60 dark:border-cyan-700/60 text-cyan-700 dark:text-cyan-300 text-xs font-bold">
-                {activeCount} de {SOURCES_CATALOG.length} ativas
+                {activeCount} de {ALL_SOURCE_IDS.length} implementadas ativas · {UNAVAILABLE_SOURCES.length} indisponíveis
               </span>
             </div>
             <div className="flex gap-2">
@@ -353,13 +371,15 @@ export function PipelineMonitor() {
           </div>
 
           <p className="text-xs text-[rgb(var(--crm-muted-rgb)_/_1)] mb-4">
-            As fontes marcadas aqui são usadas automaticamente em todas as buscas de editais do módulo.
-            Desmarque uma fonte para pausá-la — nenhum worker será disparado para ela.
+            Por padrão, todas as fontes implementadas são usadas em todas as buscas e na verificação de alertas.
+            Desmarcar uma fonte pausa só a exibição dela nesta tela — os alertas continuam cobrindo todas as implementadas.
+            Fontes cadastradas sem worker aparecem como indisponíveis, com o motivo, e não são consultadas.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             {SOURCES_CATALOG.map(source => {
-              const isOn = activeSources.has(source.id);
+              const indisponivel = source.implementada === false;
+              const isOn = !indisponivel && activeSources.has(source.id);
               const colors = COLOR_MAP[source.color] || COLOR_MAP.slate;
               const ws = workerStatuses.get(source.id);
               const statusCfg = STATUS_CONFIG[ws?.status as keyof typeof STATUS_CONFIG || 'idle'] || STATUS_CONFIG.idle;
@@ -367,8 +387,9 @@ export function PipelineMonitor() {
               return (
                 <button
                   key={source.id}
+                  disabled={indisponivel}
                   onClick={() => toggleSource(source.id)}
-                  title={`${isOn ? 'Desativar' : 'Ativar'} ${source.name}`}
+                  title={indisponivel ? source.motivoIndisponibilidade : `${isOn ? 'Desativar' : 'Ativar'} ${source.name}`}
                   className={cn(
                     'relative flex flex-col gap-2 p-3.5 rounded-xl border text-left transition-all cursor-pointer group',
                     isOn
@@ -398,7 +419,9 @@ export function PipelineMonitor() {
                     </p>
                   </div>
 
-                  {isOn && ws && (
+                  {indisponivel ? (
+                    <p className="text-[10px] text-amber-700 dark:text-amber-300 font-medium">{source.motivoIndisponibilidade}</p>
+                  ) : isOn && ws && (
                     <div className={cn('text-[10px] px-1.5 py-0.5 rounded border font-semibold inline-flex items-center gap-1 w-fit', statusCfg.cls)}>
                       <div className={cn('w-1.5 h-1.5 rounded-full', statusCfg.dot)} />
                       {statusCfg.label}
@@ -418,7 +441,7 @@ export function PipelineMonitor() {
               Scraper Workers (Pool)
             </h2>
             <span className="px-2.5 py-0.5 rounded-full bg-[rgb(var(--crm-surface-rgb)_/_0.8)] border border-[var(--crm-border)] text-[rgb(var(--crm-muted-rgb)_/_1)] text-xs font-bold">
-              {SOURCES_CATALOG.length} workers registrados
+              {ALL_SOURCE_IDS.length} workers registrados · {UNAVAILABLE_SOURCES.length} fontes indisponíveis
             </span>
           </div>
 
@@ -439,10 +462,11 @@ export function PipelineMonitor() {
               <tbody className="text-sm divide-y divide-[var(--crm-border)]">
                 {SOURCES_CATALOG.map((source) => {
                   const ws = workerStatuses.get(source.id);
-                  const statusKey = (ws?.status || 'idle') as keyof typeof STATUS_CONFIG;
+                  const indisponivel = source.implementada === false;
+                  const statusKey = (indisponivel ? 'indisponivel' : ws?.status || 'idle') as keyof typeof STATUS_CONFIG;
                   const statusCfg = STATUS_CONFIG[statusKey] || STATUS_CONFIG.idle;
                   const StatusIcon = statusCfg.icon;
-                  const isOn = activeSources.has(source.id);
+                  const isOn = !indisponivel && activeSources.has(source.id);
                   const colors = COLOR_MAP[source.color] || COLOR_MAP.slate;
 
                   const lastRun = ws?.lastRunAt
@@ -507,6 +531,8 @@ export function PipelineMonitor() {
                       </td>
                       <td className="px-5 py-3.5">
                         <button
+                          disabled={indisponivel}
+                          title={indisponivel ? source.motivoIndisponibilidade : undefined}
                           onClick={() => toggleSource(source.id)}
                           className={cn(
                             'relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none cursor-pointer',

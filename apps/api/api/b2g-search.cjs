@@ -13,6 +13,13 @@
  * 8.  atas-srp           — Atas de Registro de Preços (PNCP dados abertos)
  * 9.  pregoes-siasg      — Pregões SIASG / compras.gov.br
  * 10. comprasgov-disputas — Compras.gov.br Disputas em andamento
+ *
+ * Fontes cadastradas sem worker (catálogo canônico, status 'indisponivel'
+ * com motivo, nunca consultadas em silêncio): licitacoes-e,
+ * portal-compras-publicas, bll-compras, conlicitacao, querido-diario, tce-pr.
+ * Sem parâmetro `fontes` (ou 'all'/'todas'), a busca usa TODAS as fontes
+ * implementadas. Subconjunto explícito filtra a exibição, mas a verificação
+ * de alertas sempre cobre todas as implementadas.
  */
 
 const express = require('express');
@@ -1788,7 +1795,8 @@ router.get('/fontes', auth, (req, res) => {
   res.json({
     fontes: WORKER_CATALOG.map(worker => ({
       ...worker,
-      status: 'disponivel',
+      implementada: worker.implementada !== false,
+      status: worker.implementada === false ? 'indisponivel' : 'disponivel',
       ...(worker.id === 'transparencia-federal' ? { configuracao: configuracaoTransparenciaFederal() } : {}),
       ...(worker.id === 'curitiba-ecompras'
         ? { pausaBloqueioAte: ecomprasBloqueadoAte > Date.now() ? new Date(ecomprasBloqueadoAte).toISOString() : null }
@@ -1873,7 +1881,54 @@ const WORKER_CATALOG = [
   { id: 'atas-srp',              nome: 'Atas de Registro de Preços', tipo: 'API',      logo: '📋',  descricao: 'Atas de Registro de Preços — módulo ARP do Compras.gov.br' },
   { id: 'pregoes-siasg',         nome: 'Pregões SIASG',              tipo: 'API',      logo: '🔧',  descricao: 'Pregões eletrônicos publicados no SIASG / compras.gov.br' },
   { id: 'comprasgov-disputas',   nome: 'Compras.gov Disputas',       tipo: 'API',      logo: '⚡',  descricao: 'Compras.gov.br — licitações com disputa aberta ou em andamento' },
+  // Cadastradas em telas/configurações, sem worker de busca neste repo.
+  // Ficam no catálogo canônico como indisponíveis, com o que falta para
+  // ativar, em vez de sumirem ou parecerem consultadas.
+  { id: 'licitacoes-e',          nome: 'Licitações-e (Banco do Brasil)', tipo: 'Portal', logo: '🏦', implementada: false, descricao: 'Portal de licitações do Banco do Brasil', motivoIndisponibilidade: 'Sem worker de busca implementado; exige integração/contrato com o portal do Banco do Brasil.' },
+  { id: 'portal-compras-publicas', nome: 'Portal de Compras Públicas',   tipo: 'Portal', logo: '🛒', implementada: false, descricao: 'Portal de Compras Públicas', motivoIndisponibilidade: 'Sem worker de busca implementado; exige integração com o portal (API/contrato a confirmar).' },
+  { id: 'bll-compras',           nome: 'BLL Compras',                tipo: 'Portal autenticado', logo: '⚖️', implementada: false, descricao: 'Bolsa de Licitações e Leilões', motivoIndisponibilidade: 'Proxy existe no backend legado, mas exige credencial/contrato BLL configurado no servidor; não entra na busca unificada sem essa configuração.' },
+  { id: 'conlicitacao',          nome: 'ConLicitação',               tipo: 'Serviço pago', logo: '📬', implementada: false, descricao: 'Serviço pago de alertas de licitações', motivoIndisponibilidade: 'Exige assinatura e credencial ConLicitação configuradas no servidor; sem isso não é consultada.' },
+  { id: 'querido-diario',        nome: 'Querido Diário',             tipo: 'API',    logo: '🗞️', implementada: false, descricao: 'Diários oficiais municipais (Open Knowledge Brasil)', motivoIndisponibilidade: 'Sem worker implementado neste repo; exige integração com a API do Querido Diário.' },
+  { id: 'tce-pr',                nome: 'TCE-PR',                     tipo: 'Portal', logo: '🏛️', implementada: false, descricao: 'Tribunal de Contas do Estado do Paraná', motivoIndisponibilidade: 'Sem worker implementado neste repo; exige integração com as consultas do TCE-PR.' },
 ];
+
+const FONTES_IMPLEMENTADAS = WORKER_CATALOG.filter(w => w.implementada !== false).map(w => w.id);
+const FONTES_INDISPONIVEIS = WORKER_CATALOG.filter(w => w.implementada === false);
+// IDs legados de outras telas (PortalBusca) apontam para o worker equivalente.
+const FONTES_ALIASES = {
+  curitiba: 'curitiba-ecompras', ecompras: 'curitiba-ecompras',
+  contratacoes14133: 'contratacoes-14133', dispensas: 'contratacoes-14133',
+  arp: 'atas-srp', atas: 'atas-srp', pregoes: 'pregoes-siasg',
+  bll: 'bll-compras',
+};
+// Resolve o parâmetro `fontes`: vazio/'all'/'todas' = todas as implementadas
+// (padrão pedido: usar todas as fontes cadastradas com implementação).
+// 'none'/'nenhuma' e subconjuntos são escolha explícita de exibição.
+function resolveFontesSolicitadas(fontesRaw) {
+  const raw = String(fontesRaw || '').trim().toLowerCase();
+  if (!raw || raw === 'all' || raw === 'todas' || raw === '*') {
+    return { selecionadas: new Set(FONTES_IMPLEMENTADAS), explicita: false, desconhecidas: [] };
+  }
+  if (raw === 'none' || raw === 'nenhuma') {
+    return { selecionadas: new Set(), explicita: true, desconhecidas: [] };
+  }
+  const selecionadas = new Set();
+  const desconhecidas = [];
+  for (const parte of raw.split(',').map(f => f.trim()).filter(Boolean)) {
+    const id = FONTES_ALIASES[parte] || parte;
+    if (FONTES_IMPLEMENTADAS.includes(id)) selecionadas.add(id);
+    else desconhecidas.push(parte);
+  }
+  return { selecionadas, explicita: true, desconhecidas };
+}
+function statusFontesIndisponiveis() {
+  return FONTES_INDISPONIVEIS.map(w => ({
+    id: w.id, nome: w.nome, status: 'indisponivel', implementada: false,
+    motivoIndisponibilidade: w.motivoIndisponibilidade,
+    totalResults: 0, uniqueResults: 0, duplicatedResults: 0, returnedResults: 0,
+    warnings: [w.motivoIndisponibilidade], diagnosticos: [{ codigo: 'fonte-indisponivel', mensagem: w.motivoIndisponibilidade }],
+  }));
+}
 
 // ─── Worker: Contratações Lei 14.133 (dispensas eletrônicas + diretas) ─────────
 
@@ -2083,10 +2138,12 @@ const wrapWorker = async (id, fn, ...args) => {
 // ─── GET /api/b2g-search/workers ─────────────────────────────────────────────
 
 router.get('/workers', auth, (req, res) => {
-  const catalog = WORKER_CATALOG.map(w => ({
-    ...w,
-    ...(workerStatus.get(w.id) || { status: 'idle', lastRunAt: null, lastError: null, totalResults: 0 }),
-  }));
+  const catalog = WORKER_CATALOG.map(w => (w.implementada === false
+    ? { ...w, implementada: false, status: 'indisponivel', lastRunAt: null, lastError: w.motivoIndisponibilidade, totalResults: 0 }
+    : {
+        ...w, implementada: true,
+        ...(workerStatus.get(w.id) || { status: 'idle', lastRunAt: null, lastError: null, totalResults: 0 }),
+      }));
   res.json({ workers: catalog, executionMode: 'on-demand', statusStorage: 'process-memory', timestamp: new Date().toISOString() });
 });
 
@@ -2112,17 +2169,24 @@ router.get('/search', auth, async (req, res) => {
     dataReferencia = ''
   } = req.query;
 
-  // Fontes explicitamente enviadas. Se string vazia ou "none", retorna sem resultados.
-  const fontesRaw = String(fontes).trim().toLowerCase();
-  if (!fontesRaw || fontesRaw === 'none') {
+  // Sem parâmetro = todas as fontes implementadas. Subconjunto explícito
+  // filtra a exibição; 'none' explícito não busca nada para exibição.
+  const { selecionadas: fontesSelecionadas, explicita: fontesExplicitas, desconhecidas: fontesDesconhecidas } = resolveFontesSolicitadas(fontes);
+  if (fontesExplicitas && fontesSelecionadas.size === 0 && fontesDesconhecidas.length === 0) {
     return res.json({
       data: [], total: 0, pagina: Number(pagina), fontes: {},
+      statusFontes: statusFontesIndisponiveis(),
+      fontesConsultadas: [], fontesSelecionadas: [],
+      fontesIndisponiveis: FONTES_INDISPONIVEIS.map(w => w.id),
       info: 'Nenhuma fonte selecionada. Ative ao menos uma fonte para buscar editais.',
       timestamp: new Date().toISOString()
     });
   }
-
-  const fontesAtivas = new Set(fontesRaw.split(',').map(f => f.trim()).filter(Boolean));
+  // Alertas não dependem do subconjunto salvo num navegador: com usuário
+  // autenticado, todas as implementadas são consultadas; as fora da seleção
+  // entram só para a verificação de alertas, sinalizadas no status.
+  const usuarioAutenticado = Boolean(req.user?.id || req.user?.userId);
+  const fontesAtivas = usuarioAutenticado ? new Set(FONTES_IMPLEMENTADAS) : fontesSelecionadas;
   if (filtroProdutosAtivo === 'false' && !String(objeto).trim()) {
     return res.json({ data: [], total: 0, info: 'Digite um produto de TI para buscar editais ou ative a descoberta automática em Configurações.' });
   }
@@ -2160,7 +2224,7 @@ router.get('/search', auth, async (req, res) => {
       promises.push(wrapWorker('transparencia-federal', buscarPortalTransparenciaFederal, { ...params, codigoOrgao }));
     }
 
-    if (fontesAtivas.has('curitiba-ecompras') || fontesAtivas.has('curitiba') || fontesAtivas.has('ecompras')) {
+    if (fontesAtivas.has('curitiba-ecompras')) {
       promises.push(wrapWorker('curitiba-ecompras', buscarCuritibaECompras, { objeto, uf, cidade, pagina: Number(pagina), tamanhoPagina: Number(tamanhoPagina), dataInicio, dataFim }));
     }
 
@@ -2183,22 +2247,35 @@ router.get('/search', auth, async (req, res) => {
     const settled = await Promise.allSettled(promises);
 
     const todosResultados = [];
+    const resultadosSelecionados = [];
     const todosErros = [];
     const statusFontes = [];
 
     for (const r of settled) {
       if (r.status === 'fulfilled') {
         todosResultados.push(...(r.value.resultados || []));
+        const fonteId = r.value.fonteStatus?.id;
+        if (fonteId && fontesSelecionadas.has(fonteId)) resultadosSelecionados.push(...(r.value.resultados || []));
         if (r.value.fonteStatus?.status === 'error') {
           todosErros.push(...(r.value.errors || []));
         }
-        if (r.value.fonteStatus) statusFontes.push({ ...r.value.fonteStatus, nome: WORKER_CATALOG.find(w => w.id === r.value.fonteStatus.id)?.nome || r.value.fonteStatus.id });
+        if (r.value.fonteStatus) statusFontes.push({
+          ...r.value.fonteStatus,
+          nome: WORKER_CATALOG.find(w => w.id === r.value.fonteStatus.id)?.nome || r.value.fonteStatus.id,
+          implementada: true,
+          selecionada: fontesSelecionadas.has(r.value.fonteStatus.id),
+          apenasAlertas: !fontesSelecionadas.has(r.value.fonteStatus.id),
+        });
       } else {
         todosErros.push(r.reason?.message || 'Erro desconhecido');
       }
     }
+    // Auditoria: o status cobre o catálogo inteiro, inclusive cadastradas
+    // sem worker, que aparecem como indisponíveis com motivo.
+    statusFontes.push(...statusFontesIndisponiveis());
 
-    const deduplicados = deduplicar(todosResultados);
+    const deduplicados = deduplicar(resultadosSelecionados);
+    const deduplicadosAlertas = deduplicar(todosResultados);
     const localToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
     const referenceTime = dataReferencia && dataReferencia !== localToday ? (parseDateTime(dataReferencia)?.getTime() || Date.now()) : Date.now();
     const motivos = new Map();
@@ -2213,16 +2290,16 @@ router.get('/search', auth, async (req, res) => {
       if (motivo) motivos.set(item, motivo);
       return !motivo;
     });
-    const diagnosticoFiltros = { coletados: todosResultados.length, unicos: deduplicados.length,
-      duplicados: todosResultados.length - deduplicados.length, exibidos: filtrados.length, excluidos: {} };
+    const diagnosticoFiltros = { coletados: resultadosSelecionados.length, unicos: deduplicados.length,
+      duplicados: resultadosSelecionados.length - deduplicados.length, exibidos: filtrados.length, excluidos: {} };
     for (const motivo of motivos.values()) diagnosticoFiltros.excluidos[motivo] = (diagnosticoFiltros.excluidos[motivo] || 0) + 1;
     for (const source of statusFontes) {
       const fromSource = item => item.origens?.some(origin => origin.id === source.id);
       // totalResults é bruto (antes da deduplicação); uniqueResults conta os
       // editais únicos atribuídos à fonte e returnedResults os exibidos.
-      source.uniqueResults = deduplicados.filter(fromSource).length;
-      source.duplicatedResults = Math.max(0, (source.totalResults || 0) - source.uniqueResults);
-      source.returnedResults = filtrados.filter(fromSource).length;
+      source.uniqueResults = source.apenasAlertas ? 0 : deduplicados.filter(fromSource).length;
+      source.duplicatedResults = source.apenasAlertas ? 0 : Math.max(0, (source.totalResults || 0) - source.uniqueResults);
+      source.returnedResults = source.apenasAlertas ? 0 : filtrados.filter(fromSource).length;
       source.filteredOut = {};
       for (const [item, motivo] of motivos) if (fromSource(item)) source.filteredOut[motivo] = (source.filteredOut[motivo] || 0) + 1;
       setWorkerStatus(source.id, source);
@@ -2238,7 +2315,7 @@ router.get('/search', auth, async (req, res) => {
     }
 
     const errosDeduplicados = Array.from(new Set(todosErros.filter(Boolean)));
-    const alertasResumo = await verificarAlertasDaBusca(req, deduplicados);
+    const alertasResumo = await verificarAlertasDaBusca(req, deduplicadosAlertas);
     res.json({
       data: ordenados.map(item => ({ ...item, classificacaoTI: {
         ...ti.classifyITNotice(item),
@@ -2251,7 +2328,10 @@ router.get('/search', auth, async (req, res) => {
       diagnosticoFiltros,
       periodoConsulta: { dataInicio, dataFim },
       avisoPeriodo: avisoPeriodo || undefined,
-      fontesConsultadas: statusFontes.map(source => source.id),
+      fontesConsultadas: statusFontes.filter(source => source.implementada).map(source => source.id),
+      fontesSelecionadas: [...fontesSelecionadas],
+      fontesIndisponiveis: FONTES_INDISPONIVEIS.map(w => w.id),
+      fontesDesconhecidas: fontesDesconhecidas.length ? fontesDesconhecidas : undefined,
       erros: errosDeduplicados.length > 0 ? errosDeduplicados : undefined,
       alertas: alertasResumo,
       timestamp: new Date().toISOString()

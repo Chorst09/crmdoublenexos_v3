@@ -1,5 +1,5 @@
 // ─── Chave de storage compartilhada com SearchPage ───────────────────────────
-export const ACTIVE_SOURCES_KEY = 'pipeline_active_sources_v2';
+export const ACTIVE_SOURCES_KEY = 'pipeline_active_sources_v3';
 export const ACTIVE_SOURCES_EVENT = 'pipeline-active-sources-changed';
 
 // ─── Chaves para Filtro de Produtos de TI ────────────────────────────────────
