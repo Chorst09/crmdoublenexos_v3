@@ -313,7 +313,7 @@ router.post('/palavra-customizada', async (req, res) => {
     `;
 
     // Refresh da view consolidada
-    await db.$queryRaw`SELECT refresh_palavras_chave_consolidadas()`;
+    await (await initPrisma()).$queryRaw`SELECT refresh_palavras_chave_consolidadas()`;
 
     res.json({
       success: true,

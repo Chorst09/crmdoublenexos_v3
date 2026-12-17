@@ -107,7 +107,6 @@ export const ROLE_ACCESS_POLICY = {
     accessB2B: true,
     accessB2G: true,
     accessPreSales: false,
-    accessSimulador: true,
     accessManagement: true,
     accessAutomation: false
   },
@@ -131,7 +130,6 @@ export const ROLE_ACCESS_POLICY = {
     accessB2B: true,
     accessB2G: true,
     accessPreSales: false,
-    accessSimulador: true,
     accessManagement: true,
     accessAutomation: false
   },
@@ -155,7 +153,6 @@ export const ROLE_ACCESS_POLICY = {
     accessB2B: false,
     accessB2G: false,
     accessPreSales: true,
-    accessSimulador: true,
     accessManagement: false,
     accessAutomation: false
   },
@@ -179,7 +176,6 @@ export const ROLE_ACCESS_POLICY = {
     accessB2B: true,
     accessB2G: true,
     accessPreSales: true,
-    accessSimulador: true,
     accessManagement: true,
     accessAutomation: true
   },
@@ -203,7 +199,6 @@ export const ROLE_ACCESS_POLICY = {
     accessB2B: true,
     accessB2G: true,
     accessPreSales: true,
-    accessSimulador: true,
     accessManagement: true,
     accessAutomation: true
   }

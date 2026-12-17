@@ -153,7 +153,7 @@ const enforceRolePolicies = (req, res, next) => {
   // MASTER tem acesso total ao sistema, mas queries devem filtrar por tenantCompanyId
   if (isMaster(req.user) || role === 'ADMIN') return next();
 
-  if (p.startsWith('/dashboard') && dashboardType === 'general') {
+  if (p.startsWith('/dashboard') && (dashboardType === 'general' || dashboardType === 'module-overview')) {
     const hasAnyModuleAccess =
       canAccessModule(req.user, 'B2B') ||
       canAccessModule(req.user, 'B2G') ||

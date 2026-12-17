@@ -2170,9 +2170,9 @@ export default function Solicitacoes() {
 
                   <button
                     type="button"
-                    onClick={async () => {
-                      await handleCancelar(cotacaoContext);
+                    onClick={() => {
                       setShowCotacaoModal(false);
+                      openClosureDialog(cotacaoContext, 'CANCELADA');
                     }}
                     disabled={saving || cotacaoSaving}
                     className="w-full rounded-lg bg-red-500 px-4 py-2.5 text-left text-base font-medium text-white hover:bg-red-600 disabled:opacity-60"

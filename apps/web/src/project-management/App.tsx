@@ -8,7 +8,7 @@ import {
   Search, Bell, Settings, Plus, ChevronDown, CheckCircle2,
   List as ListIcon, Calendar, Activity, Upload,
   Users2, GanttChartSquare, ArrowLeft, X, Target, Briefcase, DollarSign, Menu,
-  ClipboardCheck, ShieldAlert
+  ClipboardCheck, ShieldAlert, Trash2
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
