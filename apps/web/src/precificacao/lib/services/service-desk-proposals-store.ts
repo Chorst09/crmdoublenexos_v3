@@ -86,7 +86,10 @@ export function summarizeServiceDeskData(data: ServiceDeskData) {
     contractPrice,
     monthlyPrice: contractPrice / months,
     monthlyCost: contractCost / months,
-    marginPct: contractPrice > 0 ? ((contractPrice - contractCost) / contractPrice) * 100 : 0,
+    // Margem líquida: desconta custos e impostos sobre a receita.
+    marginPct: contractPrice > 0
+      ? ((contractPrice - contractCost - (Number(data?.budget?.taxes?.total) || 0)) / contractPrice) * 100
+      : 0,
     headcount: (data?.team || []).reduce((sum, member: any) => sum + (Number(member?.quantity) || 0), 0),
     contractMonths
   };

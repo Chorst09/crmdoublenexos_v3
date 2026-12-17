@@ -124,3 +124,20 @@ test('Mão de obra do CRM: encargos somados e benefícios por pessoa', () => {
   close(labor!.chargesPercent, 61.23);
   close(labor!.benefits, 1050);
 });
+
+import { ServiceDeskCalculationEngine } from '../../services/service-desk-calculation-engine';
+
+test('Service Desk: preço cobre impostos sobre a receita (markup divisor)', () => {
+  const engine = new ServiceDeskCalculationEngine();
+  const taxes = { region: 'PR', icms: 0, pis: 0.65, cofins: 3, iss: 5, ir: 4.8, csll: 2.88, customTaxes: [] } as any;
+  const rate = engine.effectiveTaxRate(taxes);
+  close(rate, 16.33, 1e-6);
+  const cost = 118148;
+  const { totalPrice, netMargin } = engine.calculateMargins(cost, { type: 'percentage', value: 20 } as any, [], rate);
+  close(totalPrice, cost / (1 - 0.20 - 0.1633), 1e-6);
+  close(netMargin, 20, 1e-6);
+  // Lucro líquido = preço - custo - impostos = 20% do preço
+  close(totalPrice - cost - totalPrice * rate / 100, totalPrice * 0.20, 1e-6);
+  // Sem alíquota, mantém a fórmula antiga
+  close(engine.calculateMargins(cost, { type: 'percentage', value: 20 } as any).totalPrice, cost / 0.8, 1e-6);
+});

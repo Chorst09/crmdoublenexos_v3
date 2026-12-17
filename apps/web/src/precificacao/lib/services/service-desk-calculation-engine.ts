@@ -513,35 +513,56 @@ export class ServiceDeskCalculationEngine {
   /**
    * Calculate margins and markup
    */
+  /**
+   * Alíquota efetiva (%) dos impostos sobre a receita. Os tributos são
+   * proporcionais à receita, então basta calcular sobre uma base fixa.
+   */
+  effectiveTaxRate(taxConfig?: TaxConfiguration | null): number {
+    if (!taxConfig || Object.keys(taxConfig).length === 0) return 0;
+    const rate = this.calculateTaxes(1000, taxConfig).effectiveRate || 0;
+    return Number.isFinite(rate) ? Math.max(0, rate) : 0;
+  }
+
+  /**
+   * Preço por markup divisor: os impostos incidem sobre a receita, então
+   * Preço = Custo / (1 - Margem% - Impostos%). Sem `taxRatePct`, mantém o
+   * comportamento antigo (Custo / (1 - Margem%)).
+   */
   calculateMargins(
     totalCosts: number, 
     marginConfig: MarginConfiguration, 
-    additionalCosts: AdditionalCost[] = []
+    additionalCosts: AdditionalCost[] = [],
+    taxRatePct: number = 0
   ): { totalPrice: number; grossMargin: number; netMargin: number; markup: number } {
     
     // Add additional costs
     const otherCosts = additionalCosts.reduce((sum, cost) => sum + (cost?.value || 0), 0);
     const finalCosts = Math.max(0, totalCosts + otherCosts);
+    const taxShare = Math.min(Math.max(Number(taxRatePct) || 0, 0), 90) / 100;
 
     let totalPrice: number;
     
     if (marginConfig.type === 'percentage') {
-      // Price = Cost / (1 - Margin%)
-      const safeMargin = Math.min(Math.max(marginConfig.value || 0, 0), 95);
-      totalPrice = finalCosts / (1 - safeMargin / 100);
+      const safeMargin = Math.min(Math.max(marginConfig.value || 0, 0), 95) / 100;
+      // Garante divisor mínimo de 5% para não explodir o preço.
+      const divisor = Math.max(0.05, 1 - safeMargin - taxShare);
+      totalPrice = finalCosts / divisor;
     } else {
-      // Fixed margin
-      totalPrice = finalCosts + Math.max(0, marginConfig.value || 0);
+      // Margem fixa em R$: soma ao custo e cobre os impostos sobre a receita.
+      totalPrice = (finalCosts + Math.max(0, marginConfig.value || 0)) / Math.max(0.05, 1 - taxShare);
     }
 
     const grossMargin = totalPrice - finalCosts;
     const grossMarginPercentage = totalPrice > 0 ? (grossMargin / totalPrice) * 100 : 0;
+    const netMarginPercentage = totalPrice > 0
+      ? ((totalPrice - finalCosts - totalPrice * taxShare) / totalPrice) * 100
+      : 0;
     const markup = finalCosts > 0 ? (grossMargin / finalCosts) * 100 : 0;
 
     return {
       totalPrice,
       grossMargin: grossMarginPercentage,
-      netMargin: grossMarginPercentage, // Simplified - same as gross for now
+      netMargin: netMarginPercentage,
       markup
     };
   }
@@ -760,7 +781,8 @@ export class ServiceDeskCalculationEngine {
       const margins = this.calculateMargins(
         teamCosts.totalMonthlyCost,
         scenarioData.budget.margin,
-        scenarioData.otherCosts
+        scenarioData.otherCosts,
+        this.effectiveTaxRate(scenarioData.taxes)
       );
 
       return {
@@ -828,7 +850,7 @@ export class ServiceDeskCalculationEngine {
     );
     const totalCosts = (teamCosts.totalMonthlyCost * normalizedContractPeriod) + totalOtherCosts;
     
-    const margins = this.calculateMargins(totalCosts, marginConfig);
+    const margins = this.calculateMargins(totalCosts, marginConfig, [], taxes?.effectiveRate || 0);
     const adjustedTaxes = this.scaleTaxesToRevenue(taxes, margins.totalPrice);
     
     // Generate monthly breakdown

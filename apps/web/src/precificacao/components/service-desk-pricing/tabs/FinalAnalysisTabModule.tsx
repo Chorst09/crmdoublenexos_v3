@@ -208,7 +208,8 @@ export function FinalAnalysisTabModule({
     });
 
     // Profit KPI
-    const profit = projectData.budget.totalPrice - projectData.budget.totalCosts;
+    // Lucro líquido: receita menos custos e impostos sobre a receita.
+    const profit = projectData.budget.totalPrice - projectData.budget.totalCosts - (projectData.budget.taxes?.total || 0);
     const profitMargin = projectData.budget.totalPrice > 0 ? (profit / projectData.budget.totalPrice) * 100 : 0;
     
     kpis.push({
@@ -304,7 +305,7 @@ export function FinalAnalysisTabModule({
     else if (totalTeamQuantity < 5) riskScore += 1;
 
     // Margin risk
-    const profit = projectData.budget.totalPrice - projectData.budget.totalCosts;
+    const profit = projectData.budget.totalPrice - projectData.budget.totalCosts - (projectData.budget.taxes?.total || 0);
     const profitMargin = projectData.budget.totalPrice > 0 ? (profit / projectData.budget.totalPrice) * 100 : 0;
     if (profitMargin < 10) riskScore += 3;
     else if (profitMargin < 15) riskScore += 2;
@@ -325,7 +326,7 @@ export function FinalAnalysisTabModule({
   }, []);
 
   const generateExecutiveSummary = useCallback((projectData: ServiceDeskData, kpis: KPI[]): ExecutiveSummary => {
-    const profit = projectData.budget.totalPrice - projectData.budget.totalCosts;
+    const profit = projectData.budget.totalPrice - projectData.budget.totalCosts - (projectData.budget.taxes?.total || 0);
     const profitMargin = projectData.budget.totalPrice > 0 ? (profit / projectData.budget.totalPrice) * 100 : 0;
     const riskScore = calculateRiskScore(projectData);
     const totalTeamQuantity = getTotalTeamQuantity(projectData.team);
@@ -391,7 +392,7 @@ export function FinalAnalysisTabModule({
 
   const generateRecommendations = useCallback((projectData: ServiceDeskData, kpis: KPI[]): Recommendation[] => {
     const recommendations: Recommendation[] = [];
-    const profit = projectData.budget.totalPrice - projectData.budget.totalCosts;
+    const profit = projectData.budget.totalPrice - projectData.budget.totalCosts - (projectData.budget.taxes?.total || 0);
     const profitMargin = projectData.budget.totalPrice > 0 ? (profit / projectData.budget.totalPrice) * 100 : 0;
     const totalTeamQuantity = getTotalTeamQuantity(projectData.team);
 
@@ -488,7 +489,7 @@ export function FinalAnalysisTabModule({
 
   const generateBenchmarks = useCallback((projectData: ServiceDeskData): MarketBenchmark[] => {
     const benchmarks: MarketBenchmark[] = [];
-    const profit = projectData.budget.totalPrice - projectData.budget.totalCosts;
+    const profit = projectData.budget.totalPrice - projectData.budget.totalCosts - (projectData.budget.taxes?.total || 0);
     const profitMargin = projectData.budget.totalPrice > 0 ? (profit / projectData.budget.totalPrice) * 100 : 0;
     const totalTeamQuantity = getTotalTeamQuantity(projectData.team);
 
