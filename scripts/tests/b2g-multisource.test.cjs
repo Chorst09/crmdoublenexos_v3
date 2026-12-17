@@ -79,7 +79,7 @@ test('real ARP adapter retains purchase identifiers and document origin links', 
   });
   const { body } = await invoke(routes.get('/search'), { fontes: 'atas-srp', dataInicio: '2026-10-01', dataFim: '2026-10-12' });
   assert.equal(requested.pathname, '/modulo-arp/1_consultarARP');
-  assert.equal(requested.searchParams.get('dataVigenciaInicialMin'), '2026-10-01');
+  assert.equal(requested.searchParams.get('dataVigenciaInicialMin'), '2025-10-01');
   assert.equal(body.data[0].numeroControlePNCP, '12345678000199-1-000001/2026');
   assert.equal(body.data[0].link, body.data[0].linkAtaPNCP);
 });
@@ -326,7 +326,7 @@ test('DOU geographic pagination uses the official cursor and excludes unrelated 
     return htmlResponse(douHtml([{ classPK: 100, title: 'Aviso de licitação', pubDate: '10/10/2026', hierarchyList: ['Estado do Paraná'], content: 'Licitação de equipamentos de informática. Abertura em 20/10/2026 às 10:00. Valor total: R$ 10.000,00.' }]) + '<script>var request = {currentPage:2,totalPages:2};</script>');
   });
   const { body } = await invoke(routes.get('/search'), { fontes: 'dou', uf: 'PR' });
-  assert.equal(requested[0].searchParams.get('q'), 'Paraná');
+  assert.equal(requested[0].searchParams.get('q'), 'licitação Paraná');
   assert.equal(requested[1].searchParams.get('newPage'), '2');
   assert.equal(requested[1].searchParams.get('id'), '99');
   assert.equal(requested[1].searchParams.get('displayDate'), '12345');
@@ -749,4 +749,57 @@ test('successful fallback with results keeps fallback status and warnings', asyn
   assert.equal(body.statusFontes[0].lastError, null);
   assert.deepEqual(body.statusFontes[0].warnings, ['fonte principal indisponível; usando alternativa']);
   assert.equal(body.total, 1);
+});
+
+
+test('DOU query combines the object term with the location instead of replacing it', async () => {
+  const requested = [];
+  const { routes } = searchHarness(async url => {
+    requested.push(new URL(url));
+    return htmlResponse(douHtml([
+      { classPK: 'fw-pr', title: 'Aviso de licitação nº 7/2026', pubDate: '10/10/2026', hierarchyList: ['Prefeituras', 'Estado do Paraná', 'Prefeitura Municipal de Curitiba'],
+        content: 'Aquisição de firewall e redes de computadores. Abertura da sessão em 20/10/2026 às 09:30. Valor total estimado: R$ 50.000,00.', urlTitle: 'aviso-fw-pr' }
+    ]));
+  });
+  const byObject = await invoke(routes.get('/search'), { fontes: 'dou', objeto: 'firewall', uf: 'PR', dataInicio: '2026-10-06', dataFim: '2026-10-13' });
+  assert.equal(byObject.body.data.length, 1);
+  assert.ok(requested[0].searchParams.get('q').includes('firewall'));
+  assert.ok(requested[0].searchParams.get('q').includes('Paraná'));
+
+  requested.length = 0;
+  const byTerms = await invoke(routes.get('/search'), { fontes: 'dou', termos: 'firewall,backup', uf: 'PR', dataInicio: '2026-10-06', dataFim: '2026-10-13' });
+  assert.equal(byTerms.body.data.length, 1);
+  assert.deepEqual(requested.map(url => url.searchParams.get('q')), ['firewall Paraná', 'backup Paraná']);
+});
+
+test('SearchPage sends interest terms so text-query sources receive them', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../../apps/web/src/pages/licitacoes_components/SearchPage.tsx'), 'utf8');
+  assert.ok(source.includes("termos: productPreferences.enabled ? productPreferences.products.join(',') : ''"));
+});
+
+test('ARP keeps atas still in force that started before the publication window and drops expired ones', async () => {
+  let requested;
+  const { routes } = searchHarness(async url => {
+    requested = new URL(url);
+    return jsonResponse({ resultado: [
+      { idAta: 'vigente', objeto: 'Computadores', unidadeOrgaoUfSigla: 'PR', unidadeOrgaoMunicipioNome: 'Curitiba', dataAssinatura: '2025-01-10', dataVigenciaInicial: '2025-01-15', dataVigenciaFinal: '2027-01-15' },
+      { idAta: 'vencida', objeto: 'Computadores', unidadeOrgaoUfSigla: 'PR', unidadeOrgaoMunicipioNome: 'Curitiba', dataAssinatura: '2025-01-10', dataVigenciaInicial: '2025-01-15', dataVigenciaFinal: '2026-09-01' },
+      { idAta: 'sem-final-antiga', objeto: 'Computadores', unidadeOrgaoUfSigla: 'PR', unidadeOrgaoMunicipioNome: 'Curitiba', dataAssinatura: '2025-01-10' }
+    ] });
+  });
+  const { body } = await invoke(routes.get('/search'), { fontes: 'atas-srp', uf: 'PR', dataInicio: '2026-10-01', dataFim: '2026-10-19' });
+  assert.equal(requested.searchParams.get('dataVigenciaInicialMin'), '2025-10-01');
+  assert.equal(requested.searchParams.get('dataVigenciaInicialMax'), '2026-10-19');
+  assert.deepEqual(body.data.map(item => item.id), ['arp-vigente']);
+  assert.equal(body.statusFontes[0].status, 'ok');
+});
+
+test('ARP ata without a confirmed UF is diagnosed as semUf instead of silently dropped or shown as regional', async () => {
+  const { routes } = searchHarness(async () => jsonResponse({ resultado: [
+    { idAta: 'sem-uf', objeto: 'Computadores', dataAssinatura: '2026-10-10', dataVigenciaInicial: '2026-10-10', dataVigenciaFinal: '2027-10-10' }
+  ] }));
+  const { body } = await invoke(routes.get('/search'), { fontes: 'atas-srp', uf: 'PR', dataInicio: '2026-10-01', dataFim: '2026-10-19' });
+  assert.equal(body.data.length, 0);
+  assert.equal(body.diagnosticoFiltros.excluidos.semUf, 1);
+  assert.ok(body.statusFontes[0].warnings.some(message => message.includes('localização não confirmada')));
 });
