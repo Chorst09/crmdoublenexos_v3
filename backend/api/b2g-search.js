@@ -237,6 +237,43 @@ async function loadPNCPItems(url, label, { timeoutMs = 9000 } = {}) {
   }
 }
 
+// ─── Dados abertos federais compartilhados ───────────────────────────────────
+// Disputas, Contratações 14.133, o fallback de ComprasNet/Pregões SIASG e o
+// último recurso do PNCP consultam o mesmo endpoint de contratações; o legado
+// ComprasNet e as Atas usam o mesmo padrão de páginas. Compartilhar por URL
+// completa (cache curto só de sucesso + requisição em andamento) evita repetir
+// a mesma consulta federal entre workers na mesma busca e em buscas próximas,
+// sem misturar parâmetros diferentes e sem cachear erro como sucesso.
+const FEDERAL_DADOS_ABERTOS_CACHE_TTL_MS = PNCP_CACHE_TTL_MS;
+const federalDadosAbertosCache = new Map();
+const federalDadosAbertosPending = new Map();
+
+async function fetchDadosAbertosJson(url, label, { timeoutMs = 5000, headers } = {}) {
+  const key = url.toString();
+  const cached = federalDadosAbertosCache.get(key);
+  if (cached && Date.now() - cached.createdAt <= FEDERAL_DADOS_ABERTOS_CACHE_TTL_MS) return cached.data;
+  if (!federalDadosAbertosPending.has(key)) {
+    // Fora do escopo do worker: o timeout/cancelamento de uma fonte não
+    // derruba a consulta compartilhada das demais.
+    const pending = sourceScope.run(undefined, async () => {
+      const res = await fetchWithRetry(key, { headers: headers || PNCP_HEADERS }, { timeoutMs, retries: 0 });
+      if (!res.ok) {
+        const text = cleanHtmlText(await res.text().catch(() => '')).slice(0, 120);
+        throw new Error(`${label}: HTTP ${res.status}${text ? ` - ${text}` : ''}`);
+      }
+      const payload = await safeJson(res);
+      if (!Array.isArray(payload?.resultado)) throw new Error(`${label}: lista resultado ausente.`);
+      federalDadosAbertosCache.set(key, { createdAt: Date.now(), data: payload });
+      if (federalDadosAbertosCache.size > 120) {
+        federalDadosAbertosCache.delete(federalDadosAbertosCache.keys().next().value);
+      }
+      return payload;
+    }).finally(() => federalDadosAbertosPending.delete(key));
+    federalDadosAbertosPending.set(key, pending);
+  }
+  return federalDadosAbertosPending.get(key);
+}
+
 const matchObjeto = (texto, objeto) => {
   if (itNoticeFilter) {
     return itNoticeFilter.isITNotice(texto) && itNoticeFilter.matchesProductQuery(texto, objeto);
@@ -793,21 +830,13 @@ async function buscarPNCPDadosAbertos({ objeto, uf, cidade = '', pagina = 1, tam
         if (uf) url.searchParams.set('unidadeOrgaoUfSigla', uf);
         if (codigoMunicipioIbge) url.searchParams.set('unidadeOrgaoCodigoIbge', codigoMunicipioIbge);
 
-        const res = await fetchWithRetry(url.toString(), {
+        const payload = await fetchDadosAbertosJson(url, `PNCP Dados Abertos modalidade ${codigoModalidade}`, {
+          timeoutMs: 5000,
           headers: {
             Accept: 'application/json',
             'User-Agent': 'NexosCRM/2.0'
           }
-        }, { timeoutMs: 5000, retries: 0 });
-
-        if (!res.ok) {
-          const text = cleanHtmlText(await res.text().catch(() => '')).slice(0, 120);
-          errors.push(`PNCP Dados Abertos modalidade ${codigoModalidade}: HTTP ${res.status}${text ? ` - ${text}` : ''}`);
-          break;
-        }
-
-        const payload = await safeJson(res);
-        if (!Array.isArray(payload?.resultado)) throw new Error('Resposta inválida da fonte: lista resultado ausente.');
+        });
         const items = payload.resultado;
         if (items.length === 0) break;
 
@@ -821,7 +850,9 @@ async function buscarPNCPDadosAbertos({ objeto, uf, cidade = '', pagina = 1, tam
         recordSourceResults(resultados);
         if (items.length < PAGE_SIZE || (payload.totalPaginas != null && page >= payload.totalPaginas)) break;
       } catch (err) {
-        errors.push(`PNCP Dados Abertos modalidade ${codigoModalidade}: ${err.message || 'falha na consulta'}`);
+        errors.push(err.message?.startsWith('PNCP Dados Abertos')
+          ? err.message
+          : `PNCP Dados Abertos modalidade ${codigoModalidade}: ${err.message || 'falha na consulta'}`);
         break;
       }
     }
@@ -888,10 +919,7 @@ async function* dadosAbertosPages(url, label) {
   url.searchParams.set('tamanhoPagina', '500');
   for (let page = first; page < first + 3; page++) {
     url.searchParams.set('pagina', String(page));
-    const res = await fetchWithRetry(url.toString(), { headers: PNCP_HEADERS }, { timeoutMs: 5000, retries: 0 });
-    if (!res.ok) throw new Error(`${label}: HTTP ${res.status}`);
-    const payload = await safeJson(res);
-    if (!Array.isArray(payload?.resultado)) throw new Error(`${label}: lista resultado ausente.`);
+    const payload = await fetchDadosAbertosJson(url, label, { timeoutMs: 5000 });
     yield payload.resultado;
     if (payload.resultado.length < 500 || (payload.totalPaginas != null && page >= payload.totalPaginas)) break;
   }
@@ -925,10 +953,7 @@ async function getUasgLocation(code) {
   const url = new URL('https://dadosabertos.compras.gov.br/modulo-uasg/1_consultarUasg');
   url.searchParams.set('codigoUasg', String(code));
   url.searchParams.set('statusUasg', 'true');
-  const res = await fetchWithRetry(url, { headers: PNCP_HEADERS }, { timeoutMs: 4000, retries: 0 });
-  if (!res.ok) throw new Error(`Cadastro UASG HTTP ${res.status}`);
-  const data = await safeJson(res);
-  if (!Array.isArray(data?.resultado)) throw new Error('Cadastro UASG retornou resposta inválida.');
+  const data = await fetchDadosAbertosJson(url, 'Cadastro UASG', { timeoutMs: 4000 });
   const item = data.resultado.find(item => Number(item.codigoUasg) === Number(code));
   const location = { uf: String(item?.siglaUf || '').toUpperCase(), municipio: item?.nomeMunicipioIbge || '' };
   if (location.uf) {
@@ -970,6 +995,7 @@ async function buscarComprasNet({ objeto, uf, cidade = '', codigoMunicipioIbge =
           orgao: item.nome_orgao || `UASG ${item.uasg || ''}`.trim(),
           cnpjOrgao: '',
           idCompra: item.id_compra,
+          numeroControlePNCP: extractPncpControlId(item),
           codigoUasg: item.uasg,
           documentos: item.documentos || item.arquivos || [],
           linkSistemaOrigem: item.linkSistemaOrigem || (item.id_compra ? `https://cnetmobile.estaleiro.serpro.gov.br/comprasnet-web/public/compras/acompanhamento-compra?compra=${item.id_compra}` : ''),
@@ -1010,10 +1036,13 @@ async function buscarComprasNet({ objeto, uf, cidade = '', codigoMunicipioIbge =
     resultados.push(...(fallback.resultados || []).map(item => ({
       ...item,
       fonte: 'ComprasNet',
+      fonteOriginal: item.fonteOriginal || item.fonte || 'Compras.gov.br',
       fonteLogo: '🇧🇷'
     })));
 
-    return { ...fallback, resultados, fallback: fallback.fallback || 'Compras.gov.br', warnings: [...errors, ...(fallback.warnings || [])] };
+    return { ...fallback, resultados, fallback: fallback.fallback || 'Compras.gov.br',
+      warnings: [...errors, ...(fallback.warnings || []),
+        'ComprasNet legado sem registros correspondentes; resultados da consulta equivalente em Compras.gov.br/PNCP (mesmo universo federal), não de uma fonte independente.'] };
   }
 
   return { resultados, errors };
@@ -1548,12 +1577,41 @@ async function buscarPortalTransparenciaFederal({ objeto, uf, cidade = '', codig
 
 // ─── Deduplicação ─────────────────────────────────────────────────────────────
 
+// Identidade PNCP confiável apenas de campos estruturados ou link oficial:
+// nunca matching difuso por título/órgão. O link /app/editais/{cnpj}/{ano}/{seq}
+// segue a mesma convenção do numeroControlePNCP de compra usada no restante
+// do código (cnpj-1-seq/ano).
+const extractPncpControlId = (item = {}) => {
+  const candidates = [
+    item.numeroControlePNCP, item.numeroControlePNCPCompra, item.numeroControlePncpCompra,
+    item.numero_controle_pncp, item.numeroControlePncp,
+    item.linkCompraPNCP, item.linkSistemaOrigem, item.link,
+    ...(Array.isArray(item.documentos) ? item.documentos.map(doc => doc?.url) : [])
+  ];
+  for (const candidate of candidates) {
+    const text = String(candidate || '');
+    const control = text.match(/\b(\d{14})-(\d)-(\d{1,6})\/(\d{4})\b/);
+    if (control) return `${control[1]}-${control[2]}-${control[3].padStart(6, '0')}/${control[4]}`;
+    const appLink = text.match(/pncp\.gov\.br\/app\/editais\/(\d{14})\/(\d{4})\/(\d{1,6})\b/);
+    if (appLink) return `${appLink[1]}-1-${appLink[3].padStart(6, '0')}/${appLink[2]}`;
+  }
+  // Campo de controle presente mas fora do padrão conhecido continua sendo a
+  // identidade declarada pela fonte; não descartar em favor do id local.
+  const declared = candidates.slice(0, 5).find(value => String(value || '').trim());
+  return declared ? String(declared).trim() : '';
+};
+
 function deduplicar(items) {
   const merged = new Map();
   for (const item of items) {
-    const key = String(item.numeroControlePNCP || item.id || `${item.titulo}-${item.orgao}`);
+    const controlId = extractPncpControlId(item);
+    const key = String(controlId || item.id || `${item.titulo}-${item.orgao}`);
     const previous = merged.get(key);
-    if (!previous) { merged.set(key, { ...item, origens: item.origens || [] }); continue; }
+    if (!previous) {
+      merged.set(key, { ...item, ...(controlId && !item.numeroControlePNCP ? { numeroControlePNCP: controlId } : {}), origens: item.origens || [] });
+      continue;
+    }
+    if (!previous.numeroControlePNCP && controlId) previous.numeroControlePNCP = controlId;
     const origins = [...(previous.origens || []), ...(item.origens || [])];
     previous.origens = Array.from(new Map(origins.map(origin => [`${origin.id}:${origin.url}`, origin])).values());
     previous.documentos = [...(previous.documentos || []), ...(item.documentos || [])];
@@ -1680,7 +1738,7 @@ const WORKER_CATALOG = [
 
 async function buscarContratacoes14133(params) {
   const result = await buscarPNCPDadosAbertos({ ...params, modalidades: DADOS_ABERTOS_PNCP_MODALIDADES.contratacoes14133 });
-  return { ...result, resultados: result.resultados.map(item => ({ ...item, fonte: 'Contratações Lei 14.133', fonteLogo: '⚖️' })) };
+  return { ...result, resultados: result.resultados.map(item => ({ ...item, fonte: 'Contratações Lei 14.133', fonteOriginal: item.fonteOriginal || item.fonte || 'PNCP', fonteLogo: '⚖️' })) };
 }
 
 // ─── Worker: Atas de Registro de Preços (modalidade 9 — SRP) ─────────────────
@@ -1811,7 +1869,7 @@ async function buscarAtasSRP({ objeto, uf, cidade, pagina = 1, tamanhoPagina = 2
 
 async function buscarPregoesSIASG(params) {
   const result = await buscarComprasNet({ ...params, modalidade: '5' });
-  return { ...result, resultados: result.resultados.map(item => ({ ...item, fonte: 'Pregões SIASG', fonteLogo: '🔧' })) };
+  return { ...result, resultados: result.resultados.map(item => ({ ...item, fonte: 'Pregões SIASG', fonteOriginal: item.fonteOriginal || item.fonte || 'ComprasNet', fonteLogo: '🔧' })) };
 }
 
 // ─── Worker: Compras.gov.br Disputas em andamento ────────────────────────────
@@ -1819,7 +1877,7 @@ async function buscarPregoesSIASG(params) {
 async function buscarComprasGovDisputas(params) {
   const result = await buscarPNCPDadosAbertos({ ...params, modalidades: DADOS_ABERTOS_PNCP_MODALIDADES.pregoes, somenteAbertas: true });
   return { ...result, resultados: result.resultados.filter(item => item.dataEncerramento && new Date(item.dataEncerramento).getTime() >= Date.now())
-    .map(item => ({ ...item, fonte: 'Compras.gov Disputas', fonteLogo: '⚡' })) };
+    .map(item => ({ ...item, fonte: 'Compras.gov Disputas', fonteOriginal: item.fonteOriginal || item.fonte || 'PNCP', fonteLogo: '⚡' })) };
 }
 
 // ─── Rastreamento de status dos workers em memória ───────────────────────────
@@ -1847,7 +1905,9 @@ const wrapWorker = async (id, fn, ...args) => {
     });
     const result = await Promise.race([sourceScope.run(scope, () => fn(...args)), timeout]);
     const resultados = (result.resultados || []).map(item => ({ ...item, sourceId: id,
-      origens: [{ id, nome: item.fonte || id, url: item.linkSistemaOrigem || item.link || '' }] }));
+      origens: [{ id, nome: item.fonte || id, url: item.linkSistemaOrigem || item.link || '',
+        ...(result.fallback ? { fallback: result.fallback } : {}),
+        ...(item.fonteOriginal && item.fonteOriginal !== item.fonte ? { fonteOriginal: item.fonteOriginal } : {}) }] }));
     const isFatal = Boolean(result.fatalError);
     const status = isFatal
       ? 'error'
@@ -2011,10 +2071,15 @@ router.get('/search', auth, async (req, res) => {
       if (motivo) motivos.set(item, motivo);
       return !motivo;
     });
-    const diagnosticoFiltros = { coletados: todosResultados.length, unicos: deduplicados.length, exibidos: filtrados.length, excluidos: {} };
+    const diagnosticoFiltros = { coletados: todosResultados.length, unicos: deduplicados.length,
+      duplicados: todosResultados.length - deduplicados.length, exibidos: filtrados.length, excluidos: {} };
     for (const motivo of motivos.values()) diagnosticoFiltros.excluidos[motivo] = (diagnosticoFiltros.excluidos[motivo] || 0) + 1;
     for (const source of statusFontes) {
       const fromSource = item => item.origens?.some(origin => origin.id === source.id);
+      // totalResults é bruto (antes da deduplicação); uniqueResults conta os
+      // editais únicos atribuídos à fonte e returnedResults os exibidos.
+      source.uniqueResults = deduplicados.filter(fromSource).length;
+      source.duplicatedResults = Math.max(0, (source.totalResults || 0) - source.uniqueResults);
       source.returnedResults = filtrados.filter(fromSource).length;
       source.filteredOut = {};
       for (const [item, motivo] of motivos) if (fromSource(item)) source.filteredOut[motivo] = (source.filteredOut[motivo] || 0) + 1;

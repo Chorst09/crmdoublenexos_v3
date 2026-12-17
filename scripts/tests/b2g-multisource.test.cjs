@@ -803,3 +803,112 @@ test('ARP ata without a confirmed UF is diagnosed as semUf instead of silently d
   assert.equal(body.diagnosticoFiltros.excluidos.semUf, 1);
   assert.ok(body.statusFontes[0].warnings.some(message => message.includes('localização não confirmada')));
 });
+
+test('federal workers sharing the 14.133 endpoint make one upstream call per identical URL', async () => {
+  const requested = [];
+  const { routes } = searchHarness(async value => {
+    const url = new URL(value); requested.push(url);
+    return jsonResponse({ resultado: [{ numeroControlePNCP: '12345678000199-1-000001/2026', objetoCompra: 'Computadores', unidadeOrgaoUfSigla: 'PR', unidadeOrgaoMunicipioNome: 'Curitiba', dataEncerramentoPropostaPncp: '2099-01-01', idCompra: '53210105010982026' }] });
+  });
+  // Contratações 14.133 consulta modalidades 5 e 6; Disputas consulta a 5 com
+  // a mesma URL. Antes: 3 chamadas upstream. Agora: 2 (5 compartilhada + 6).
+  const { body } = await invoke(routes.get('/search'), { fontes: 'contratacoes-14133,comprasgov-disputas' });
+  assert.equal(requested.length, 2);
+  assert.deepEqual(requested.map(url => url.searchParams.get('codigoModalidade')).sort(), ['5', '6']);
+  assert.equal(body.data.length, 1);
+  assert.equal(body.data[0].origens.length, 2);
+  assert.ok(body.data[0].origens.every(origin => origin.fonteOriginal === 'PNCP'));
+
+  // Mesma busca de novo dentro do TTL: nenhuma chamada upstream nova.
+  await invoke(routes.get('/search'), { fontes: 'contratacoes-14133,comprasgov-disputas' });
+  assert.equal(requested.length, 2);
+
+  // Parâmetro diferente (UF) é outra URL e consulta de novo.
+  await invoke(routes.get('/search'), { fontes: 'comprasgov-disputas', uf: 'PR' });
+  assert.equal(requested.length, 3);
+  assert.equal(requested.at(-1).searchParams.get('unidadeOrgaoUfSigla'), 'PR');
+});
+
+test('federal upstream errors are not cached as success', async () => {
+  let dadosAbertosCalls = 0;
+  const { routes } = searchHarness(async value => {
+    const url = new URL(value);
+    if (url.hostname === 'dadosabertos.compras.gov.br') {
+      dadosAbertosCalls++;
+      return new Response('indisponível', { status: 503 });
+    }
+    // Fallback PNCP publicações responde vazio com sucesso.
+    return jsonResponse({ data: [] });
+  });
+  const first = await invoke(routes.get('/search'), { fontes: 'comprasgov-disputas' });
+  assert.equal(dadosAbertosCalls, 1);
+  assert.equal(first.body.data.length, 0);
+  // Segunda busca repete a consulta que falhou: erro não virou cache.
+  await invoke(routes.get('/search'), { fontes: 'comprasgov-disputas' });
+  assert.equal(dadosAbertosCalls, 2);
+});
+
+test('ComprasNet fallback is signalled as equivalent federal data, not an independent source', async () => {
+  const { routes } = searchHarness(async value => {
+    const url = new URL(value);
+    if (url.pathname.includes('/modulo-legado/')) return jsonResponse({ resultado: [] });
+    return jsonResponse({ resultado: [{ numeroControlePNCP: '12345678000199-1-000001/2026', objetoCompra: 'Computadores', dataEncerramentoPropostaPncp: '2099-01-01', idCompra: '53210105010982026' }] });
+  });
+  const { body } = await invoke(routes.get('/search'), { fontes: 'comprasnet' });
+  assert.equal(body.data.length, 1);
+  assert.equal(body.data[0].fonte, 'ComprasNet');
+  assert.equal(body.data[0].fonteOriginal, 'PNCP');
+  assert.equal(body.statusFontes[0].status, 'fallback');
+  assert.equal(body.data[0].origens[0].fallback, 'Compras.gov.br');
+  assert.equal(body.data[0].origens[0].fonteOriginal, 'PNCP');
+  assert.ok(body.statusFontes[0].warnings.some(message => message.includes('mesmo universo federal')));
+});
+
+test('counters expose duplicates instead of inflating unique results per source', async () => {
+  const { ctx, routes } = searchHarness();
+  const notice = fonte => ({ id: 'notice-' + fonte, numeroControlePNCP: '12345678000199-1-000001/2026', fonte, titulo: 'Aquisição de computadores' });
+  ctx.inject(Object.fromEntries(ids.map(id => [id, async () => ({
+    resultados: id === 'pncp' ? [notice('pncp'), notice('pncp')] : id === 'comprasnet' ? [notice('comprasnet')] : [],
+    errors: []
+  })])));
+  const { body } = await invoke(routes.get('/search'), { fontes: 'pncp,comprasnet' });
+  assert.equal(body.data.length, 1);
+  assert.deepEqual(
+    { coletados: body.diagnosticoFiltros.coletados, unicos: body.diagnosticoFiltros.unicos, duplicados: body.diagnosticoFiltros.duplicados },
+    { coletados: 3, unicos: 1, duplicados: 2 }
+  );
+  const pncp = body.statusFontes.find(source => source.id === 'pncp');
+  assert.equal(pncp.totalResults, 2);
+  assert.equal(pncp.uniqueResults, 1);
+  assert.equal(pncp.duplicatedResults, 1);
+  assert.equal(pncp.returnedResults, 1);
+});
+
+test('ComprasNet and DOU records with a reliable PNCP identity collapse with the PNCP record', async () => {
+  const { ctx, routes } = searchHarness();
+  const control = '12345678000199-1-000001/2026';
+  ctx.inject(Object.fromEntries(ids.map(id => [id, async () => ({
+    resultados: id === 'pncp'
+      ? [{ id: control, numeroControlePNCP: control, fonte: 'PNCP', titulo: 'Aquisição de computadores' }]
+      : id === 'comprasnet'
+        ? [{ id: 'comprasnet-53210105010982026', numeroControlePncpCompra: control, fonte: 'ComprasNet', titulo: 'Aquisição de computadores' }]
+        : id === 'dou'
+          ? [{ id: 'dou-100', fonte: 'Imprensa Nacional (DOU)', titulo: 'Aquisição de computadores', linkCompraPNCP: 'https://pncp.gov.br/app/editais/12345678000199/2026/1' }]
+          : [],
+    errors: []
+  })])));
+  const { body } = await invoke(routes.get('/search'), { fontes: 'pncp,comprasnet,dou' });
+  assert.equal(body.data.length, 1);
+  assert.equal(body.data[0].numeroControlePNCP, control);
+  assert.deepEqual(body.data[0].origens.map(origin => origin.id).sort(), ['comprasnet', 'dou', 'pncp']);
+  assert.equal(body.diagnosticoFiltros.duplicados, 2);
+});
+
+test('both b2g-search copies share federal requests and PNCP identity extraction', () => {
+  for (const relative of ['../../apps/api/api/b2g-search.cjs', '../../backend/api/b2g-search.js']) {
+    const source = fs.readFileSync(path.resolve(__dirname, relative), 'utf8');
+    assert.ok(source.includes('async function fetchDadosAbertosJson'));
+    assert.ok(source.includes('const extractPncpControlId'));
+    assert.ok(source.includes('uniqueResults'));
+  }
+});
