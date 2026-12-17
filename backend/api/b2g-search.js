@@ -2,7 +2,7 @@
  * B2G Search API - Busca de Editais e Licitações
  * Agrega múltiplas fontes públicas gratuitas
  *
- * Fontes (10 workers):
+ * Fontes (11 workers):
  * 1.  pncp               — Portal Nacional de Contratações Públicas (API oficial)
  * 2.  comprasnet         — Portal de Compras do Governo Federal (SIASG legado)
  * 3.  dou               — Imprensa Nacional (DOU Seção 3)
@@ -13,10 +13,11 @@
  * 8.  atas-srp           — Atas de Registro de Preços (PNCP dados abertos)
  * 9.  pregoes-siasg      — Pregões SIASG / compras.gov.br
  * 10. comprasgov-disputas — Compras.gov.br Disputas em andamento
+ * 11. querido-diario     — Diários oficiais municipais (API pública OKBR)
  *
  * Fontes cadastradas sem worker (catálogo canônico, status 'indisponivel'
  * com motivo, nunca consultadas em silêncio): licitacoes-e,
- * portal-compras-publicas, bll-compras, conlicitacao, querido-diario, tce-pr.
+ * portal-compras-publicas, bll-compras, conlicitacao, tce-pr.
  * Sem parâmetro `fontes` (ou 'all'/'todas'), a busca usa TODAS as fontes
  * implementadas. Subconjunto explícito filtra a exibição, mas a verificação
  * de alertas sempre cobre todas as implementadas.
@@ -655,6 +656,86 @@ async function buscarDOU({ objeto, termos = '', uf = '', cidade = '', dataInicio
     }
   }
 
+  return { resultados: deduplicar(resultados), errors };
+}
+
+// ─── Worker: Querido Diário (diários oficiais municipais, API pública) ───────
+// API pública da Open Knowledge Brasil, sem chave; referência de uso de
+// 60 requisições/minuto na documentação oficial. É texto de diário municipal:
+// valor/prazo/modalidade só entram quando aparecem no trecho, sem inventar.
+const QUERIDO_DIARIO_API = 'https://api.queridodiario.ok.org.br/gazettes';
+const queridoDiarioCache = new Map();
+async function buscarQueridoDiario({ objeto, termos = '', uf = '', cidade = '', codigoMunicipioIbge = '', dataInicio, dataFim, tamanhoPagina = 20 }) {
+  const resultados = [];
+  const errors = [];
+  const limit = clampNumber(tamanhoPagina, 10, 50, 20);
+  const start = String(dataInicio || '').slice(0, 10) || null;
+  const end = String(dataFim || '').slice(0, 10) || null;
+  const terms = splitSearchTerms(termos);
+  if (objeto?.trim()) terms.unshift(objeto.trim());
+  const queries = [...new Set(terms.length ? terms : ['licitação'])].slice(0, 6);
+  for (const query of queries) {
+    if (resultados.length >= limit) break;
+    const url = new URL(QUERIDO_DIARIO_API);
+    if (codigoMunicipioIbge) url.searchParams.set('territory_ids', String(codigoMunicipioIbge));
+    url.searchParams.set('querystring', query);
+    if (start) url.searchParams.set('published_since', start);
+    if (end) url.searchParams.set('published_until', end);
+    url.searchParams.set('excerpt_size', '600');
+    url.searchParams.set('number_of_excerpts', '2');
+    url.searchParams.set('size', String(limit));
+    try {
+      const key = url.toString();
+      let payload = queridoDiarioCache.get(key);
+      if (!payload || Date.now() - payload.createdAt > 5 * 60 * 1000) {
+        const res = await fetchWithRetry(key, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; NexosCRM/2.0)' } }, { timeoutMs: 8000, retries: 0 });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await safeJson(res);
+        if (!Array.isArray(data?.gazettes)) throw new Error('resposta sem lista de diários');
+        payload = { createdAt: Date.now(), data };
+        queridoDiarioCache.set(key, payload);
+        if (queridoDiarioCache.size > 60) queridoDiarioCache.delete(queridoDiarioCache.keys().next().value);
+      }
+      for (const gazette of payload.data.gazettes) {
+        if (resultados.length >= limit) break;
+        const excerpts = (Array.isArray(gazette.excerpts) ? gazette.excerpts : []).map(e => cleanHtmlText(e)).filter(Boolean);
+        const resumo = excerpts.join(' … ');
+        // Diário municipal traz muito ato que não é contratação; só entra
+        // trecho com sinal de processo de compra/contratação.
+        if (!/licita[cç][aã]o|preg[aã]o|concorr[eê]ncia|dispensa|inexigibilidade|chamamento|edital|ata de registro/i.test(resumo)) continue;
+        const municipio = gazette.territory_name || '';
+        const gazetteUf = String(gazette.state_code || '').toUpperCase();
+        if (uf && gazetteUf && gazetteUf !== String(uf).toUpperCase()) continue;
+        if (cidade && municipio && !normalizeSearchText(municipio).includes(normalizeSearchText(cidade))) continue;
+        if (!isWithinDateRange(gazette.date, dataInicio, dataFim)) continue;
+        if ((objeto?.trim() || terms.length) && !matchObjeto(resumo, query)) continue;
+        const link = gazette.url || gazette.txt_url || '';
+        resultados.push({
+          id: `querido-diario-${gazette.territory_id || municipio}-${gazette.date || ''}-${sourceId(link, resumo.slice(0, 80))}`,
+          fonte: 'Querido Diário',
+          fonteLogo: '🗞️',
+          titulo: (resumo.match(/objeto\s*:\s*([^.;]{10,180})/i)?.[1] || resumo.slice(0, 180) || 'Publicação em diário oficial municipal').trim(),
+          orgao: municipio ? `Prefeitura de ${municipio}` : 'Diário oficial municipal',
+          modalidade: resumo.match(/\b(?:preg[aã]o(?:\s+eletr[oô]nico)?|concorr[eê]ncia(?:\s+eletr[oô]nica)?|dispensa(?:\s+eletr[oô]nica)?|inexigibilidade|leil[aã]o)\b/i)?.[0] || 'Publicação municipal',
+          uf: gazetteUf,
+          municipio,
+          valor: extractDouValue(resumo),
+          dataPublicacao: gazette.date || null,
+          dataAbertura: null,
+          dataEncerramento: extractDouDeadline(resumo),
+          numero: resumo.match(/\bN[º°o.]?\s*([\d./-]+)/i)?.[1] || '',
+          ano: String(gazette.date || '').slice(0, 4),
+          link,
+          status: 'Publicado no diário oficial municipal',
+          resumo,
+          documentos: link ? [{ titulo: 'Diário oficial (PDF)', url: link, tipo: 'Diário oficial' }] : [],
+          pdfUrl: link || null,
+        });
+      }
+    } catch (err) {
+      errors.push(`Querido Diário: ${err.message || 'falha na consulta'}`);
+    }
+  }
   return { resultados: deduplicar(resultados), errors };
 }
 
@@ -1868,7 +1949,7 @@ const publicationPeriod = (start = '', end = '') => {
 
 // ─── GET /api/b2g-search/search ───────────────────────────────────────────────
 
-// Catálogo completo dos 10 workers disponíveis.
+// Catálogo completo das fontes cadastradas (11 workers + indisponíveis).
 // Usado tanto pelo endpoint /workers quanto pelo /search para normalizar IDs.
 const WORKER_CATALOG = [
   { id: 'pncp',                  nome: 'PNCP Oficial',               tipo: 'API',      logo: '🏛️',  descricao: 'Portal Nacional de Contratações Públicas — modalidades oficiais' },
@@ -1881,15 +1962,15 @@ const WORKER_CATALOG = [
   { id: 'atas-srp',              nome: 'Atas de Registro de Preços', tipo: 'API',      logo: '📋',  descricao: 'Atas de Registro de Preços — módulo ARP do Compras.gov.br' },
   { id: 'pregoes-siasg',         nome: 'Pregões SIASG',              tipo: 'API',      logo: '🔧',  descricao: 'Pregões eletrônicos publicados no SIASG / compras.gov.br' },
   { id: 'comprasgov-disputas',   nome: 'Compras.gov Disputas',       tipo: 'API',      logo: '⚡',  descricao: 'Compras.gov.br — licitações com disputa aberta ou em andamento' },
-  // Cadastradas em telas/configurações, sem worker de busca neste repo.
-  // Ficam no catálogo canônico como indisponíveis, com o que falta para
-  // ativar, em vez de sumirem ou parecerem consultadas.
+  // Cadastradas em telas/configurações. As sem worker ficam no catálogo
+  // canônico como indisponíveis, com o que falta para ativar, em vez de
+  // sumirem ou parecerem consultadas.
   { id: 'licitacoes-e',          nome: 'Licitações-e (Banco do Brasil)', tipo: 'Portal', logo: '🏦', implementada: false, descricao: 'Portal de licitações do Banco do Brasil', motivoIndisponibilidade: 'Sem worker de busca implementado; exige integração/contrato com o portal do Banco do Brasil.' },
   { id: 'portal-compras-publicas', nome: 'Portal de Compras Públicas',   tipo: 'Portal', logo: '🛒', implementada: false, descricao: 'Portal de Compras Públicas', motivoIndisponibilidade: 'Sem worker de busca implementado; exige integração com o portal (API/contrato a confirmar).' },
   { id: 'bll-compras',           nome: 'BLL Compras',                tipo: 'Portal autenticado', logo: '⚖️', implementada: false, descricao: 'Bolsa de Licitações e Leilões', motivoIndisponibilidade: 'Proxy existe no backend legado, mas exige credencial/contrato BLL configurado no servidor; não entra na busca unificada sem essa configuração.' },
   { id: 'conlicitacao',          nome: 'ConLicitação',               tipo: 'Serviço pago', logo: '📬', implementada: false, descricao: 'Serviço pago de alertas de licitações', motivoIndisponibilidade: 'Exige assinatura e credencial ConLicitação configuradas no servidor; sem isso não é consultada.' },
-  { id: 'querido-diario',        nome: 'Querido Diário',             tipo: 'API',    logo: '🗞️', implementada: false, descricao: 'Diários oficiais municipais (Open Knowledge Brasil)', motivoIndisponibilidade: 'Sem worker implementado neste repo; exige integração com a API do Querido Diário.' },
-  { id: 'tce-pr',                nome: 'TCE-PR',                     tipo: 'Portal', logo: '🏛️', implementada: false, descricao: 'Tribunal de Contas do Estado do Paraná', motivoIndisponibilidade: 'Sem worker implementado neste repo; exige integração com as consultas do TCE-PR.' },
+  { id: 'querido-diario',        nome: 'Querido Diário',             tipo: 'API',    logo: '🗞️', descricao: 'Diários oficiais municipais (Open Knowledge Brasil) — API pública sem chave' },
+  { id: 'tce-pr',                nome: 'TCE-PR',                     tipo: 'Portal', logo: '🏛️', implementada: false, descricao: 'Tribunal de Contas do Estado do Paraná', motivoIndisponibilidade: 'Sem API pública de busca: o Mural de Licitações Municipais é formulário web cuja consulta pública excedeu 60s nos testes de 16/12/2026 (acima do teto do worker) e o Portal Informação para Todos só oferece download semanal por município/ano. Requer job de coleta agendado, não busca em tempo real.' },
 ];
 
 const FONTES_IMPLEMENTADAS = WORKER_CATALOG.filter(w => w.implementada !== false).map(w => w.id);
@@ -2242,6 +2323,10 @@ router.get('/search', auth, async (req, res) => {
 
     if (fontesAtivas.has('comprasgov-disputas')) {
       promises.push(wrapWorker('comprasgov-disputas', buscarComprasGovDisputas, params));
+    }
+
+    if (fontesAtivas.has('querido-diario')) {
+      promises.push(wrapWorker('querido-diario', buscarQueridoDiario, { objeto, termos, uf, cidade, codigoMunicipioIbge, tamanhoPagina: Number(tamanhoPagina), dataInicio, dataFim }));
     }
 
     const settled = await Promise.allSettled(promises);
