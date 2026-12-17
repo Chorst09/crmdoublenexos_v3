@@ -718,3 +718,35 @@ test('request deadline cancels a slow response body after headers have already a
     await assert.rejects(response.text(), /Tempo limite de requisição ao portal excedido/);
   } finally { clearTimeout(keepAlive); }
 });
+
+test('public Curitiba e-Compras test route is not registered in either search copy', () => {
+  const { routes } = searchHarness();
+  assert.equal(routes.has('/curitiba-ecompras-test'), false);
+  const backendSource = fs.readFileSync(path.resolve(__dirname, '../../backend/api/b2g-search.js'), 'utf8');
+  assert.equal(backendSource.includes("'/curitiba-ecompras-test'"), false);
+});
+
+test('worker errors with zero results and no fallback are reported as error, not ok', async () => {
+  const { ctx, routes } = searchHarness();
+  ctx.inject(Object.fromEntries(ids.map(id => [id, async () => ({ resultados: [], errors: ['falha simulada da fonte'] })])));
+  const { body } = await invoke(routes.get('/search'), { fontes: 'pncp' });
+  assert.equal(body.statusFontes[0].status, 'error');
+  assert.equal(body.statusFontes[0].lastError, 'falha simulada da fonte');
+  assert.equal(body.total, 0);
+});
+
+test('successful fallback with results keeps fallback status and warnings', async () => {
+  const { ctx, routes } = searchHarness();
+  ctx.inject(Object.fromEntries(ids.map(id => [id, async () => ({
+    resultados: [{ id: 'fallback-notice', titulo: 'Aquisição de computadores', fonte: id }],
+    errors: [],
+    fallback: 'PNCP',
+    warnings: ['fonte principal indisponível; usando alternativa'],
+  })])));
+  const { body } = await invoke(routes.get('/search'), { fontes: 'pncp' });
+  assert.equal(body.statusFontes[0].status, 'fallback');
+  assert.equal(body.statusFontes[0].fallback, 'PNCP');
+  assert.equal(body.statusFontes[0].lastError, null);
+  assert.deepEqual(body.statusFontes[0].warnings, ['fonte principal indisponível; usando alternativa']);
+  assert.equal(body.total, 1);
+});
