@@ -3,11 +3,18 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef, Suspense } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Check, ChevronLeft, ChevronRight, Loader2, Pencil, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, List, Loader2, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { ServiceDeskQuickEstimate } from '@/components/quick-estimate/ServiceDeskQuickEstimate';
 import { ServiceDeskData, TabValidationStatus } from '@/lib/types/service-desk-pricing';
 import { ServiceDeskDataManager } from '@/lib/services/service-desk-data-manager';
 import { ServiceDeskValidationEngine } from '@/lib/services/service-desk-validation-engine';
+import {
+  ServiceDeskSavedProposal,
+  deleteServiceDeskProposal,
+  listServiceDeskProposals,
+  restoreProposalData,
+  saveServiceDeskProposal
+} from '@/lib/services/service-desk-proposals-store';
 
 // Navigation Components
 import { ValidationTransition } from './navigation/ValidationTransition';
@@ -174,14 +181,15 @@ const TAB_CONFIG = [
   },
 ];
 
-/** Etapas da precificação (tudo depois de "Dados", que tem tela própria). */
-const PRICING_TABS = TAB_CONFIG.filter((tab) => tab.id !== 'data');
+/** Etapas do assistente, uma por tela, na ordem de preenchimento. */
+const WIZARD_STEPS = TAB_CONFIG;
 
-const SERVICE_DESK_STAGE_KEY = 'sd-pricing-stage';
+const SERVICE_DESK_VIEW_KEY = 'sd-pricing-view';
+const SERVICE_DESK_EDITING_KEY = 'sd-pricing-editing-proposal';
 
-function readStoredStage(): 'project' | 'pricing' {
-  if (typeof window === 'undefined') return 'project';
-  return window.localStorage.getItem(SERVICE_DESK_STAGE_KEY) === 'pricing' ? 'pricing' : 'project';
+function readStoredView(): 'list' | 'wizard' {
+  if (typeof window === 'undefined') return 'list';
+  return window.localStorage.getItem(SERVICE_DESK_VIEW_KEY) === 'wizard' ? 'wizard' : 'list';
 }
 
 export function ServiceDeskPricingSystem({
@@ -198,11 +206,26 @@ export function ServiceDeskPricingSystem({
   const [validationStatus, setValidationStatus] = useState<Record<string, TabValidationStatus>>({});
   const [revealedValidationTabs, setRevealedValidationTabs] = useState<Set<string>>(() => new Set());
   const [isLoading, setIsLoading] = useState(false);
-  const [stage, setStageState] = useState<'project' | 'pricing'>(readStoredStage);
-  const setStage = useCallback((next: 'project' | 'pricing') => {
-    setStageState(next);
-    try { window.localStorage.setItem(SERVICE_DESK_STAGE_KEY, next); } catch { /* ignore */ }
+  const [view, setViewState] = useState<'list' | 'wizard'>(readStoredView);
+  const setView = useCallback((next: 'list' | 'wizard') => {
+    setViewState(next);
+    try { window.localStorage.setItem(SERVICE_DESK_VIEW_KEY, next); } catch { /* ignore */ }
   }, []);
+  const [savedProposals, setSavedProposals] = useState<ServiceDeskSavedProposal[]>(listServiceDeskProposals);
+  const [editingProposalId, setEditingProposalIdState] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage.getItem(SERVICE_DESK_EDITING_KEY) || null;
+  });
+  const setEditingProposalId = useCallback((next: string | null) => {
+    setEditingProposalIdState(next);
+    try {
+      if (next) window.localStorage.setItem(SERVICE_DESK_EDITING_KEY, next);
+      else window.localStorage.removeItem(SERVICE_DESK_EDITING_KEY);
+    } catch { /* ignore */ }
+  }, []);
+  const [wizardKey, setWizardKey] = useState(0);
+  const wizardTopRef = useRef<HTMLDivElement | null>(null);
+  const dataTabFlushRef = useRef<(() => void) | null>(null);
   const isComponentMountedRef = useRef(false);
   const dataRef = useRef<ServiceDeskData>(data);
   const loadingOperationsRef = useRef(0);
@@ -333,23 +356,6 @@ export function ServiceDeskPricingSystem({
       maximumFractionDigits: 0
     }).format(value || 0);
   }, [data?.project?.currency]);
-
-  const formatNumber = useCallback((value: number) => {
-    return new Intl.NumberFormat('pt-BR').format(value || 0);
-  }, []);
-
-  const summary = useMemo(() => {
-    const totalPrice = data?.budget?.totalPrice || 0;
-    const totalCosts = data?.budget?.totalCosts || 0;
-    const marginPct = totalPrice > 0 ? ((totalPrice - totalCosts) / totalPrice) * 100 : 0;
-    const headcount = data?.team?.reduce((sum, member) => sum + (member.quantity || 0), 0) || 0;
-    const coverage = data?.project?.dimensioning?.coverageType || data?.project?.serviceType || '—';
-    const tma = data?.project?.dimensioning?.tmaMinutes || null;
-    const monthlyCalls = data?.project?.generalInfo?.monthlyCalls || null;
-
-    return { totalPrice, totalCosts, marginPct, headcount, coverage, tma, monthlyCalls };
-  }, [data]);
-
 
   const displayedValidationStatus = useMemo(() => {
     return Object.entries(validationStatus).reduce<Record<string, TabValidationStatus>>((acc, [tabId, status]) => {
@@ -544,7 +550,7 @@ export function ServiceDeskPricingSystem({
   }, [dataManager, validationEngine, onDataChange, calculationCache, areValuesEqual]);
 
   // Handle tab navigation with enhanced validation and preloading
-  const handleTabChange = useCallback(async (newTab: string) => {
+  const handleTabChange = useCallback(async (newTab: string, force = false) => {
     const startTime = Date.now();
     const currentTab = navigation.navigationState.activeTab;
     persistServiceDeskPricingRoute();
@@ -554,10 +560,7 @@ export function ServiceDeskPricingSystem({
 
     // Preload next tab for better performance
     await preloadNextTab(newTab);
-    navigation.navigateToTab(newTab);
-
-    // Track navigation performance
-    const duration = Date.now() - startTime;
+    return navigation.navigateToTab(newTab, force);
   }, [navigation]);
 
   // Notification management
@@ -690,7 +693,7 @@ export function ServiceDeskPricingSystem({
       const folguistas = projectData?.dimensioning?.suggestedFolguistas || 0;
       showNotification(
         navigatedToTeam ? 'success' : 'warning',
-        `Equipe dimensionada: N1 ${n1Quantity} | N2 ${n2Quantity}${folguistas ? ` | Folguistas ${folguistas}` : ''}. ${navigatedToTeam ? 'Abrindo aba Equipe.' : 'Clique na aba Equipe para revisar.'}`
+        `Equipe dimensionada: N1 ${n1Quantity} | N2 ${n2Quantity}${folguistas ? ` | Folguistas ${folguistas}` : ''}. ${navigatedToTeam ? 'Abrindo a etapa Equipe.' : 'Avance para a etapa Equipe para revisar.'}`
       );
     } catch (error) {
       console.error('Error applying dimensioning from data tab:', error);
@@ -710,65 +713,121 @@ export function ServiceDeskPricingSystem({
     validationStatus.scale
   ]);
 
-  // Create breadcrumb items
-
   // ------------------------------------------------------------------
-  // Etapa 1: dados do projeto (tela própria). Etapa 2: precificação.
+  // Assistente: uma etapa por tela (Dados → … → Análise Final), com
+  // Avançar/Voltar. No fim, "Salvar proposta". Lista com Editar/Excluir.
   // ------------------------------------------------------------------
   const activeTabId = navigation.navigationState.activeTab;
-  const pricingIndex = PRICING_TABS.findIndex((tab) => tab.id === activeTabId);
-  const currentPricingTab = PRICING_TABS[pricingIndex] || PRICING_TABS[0];
-  const dataValidation = validationStatus['data'];
-  const dataErrors = revealedValidationTabs.has('data') ? (dataValidation?.errors || []) : [];
+  const stepIndex = Math.max(0, WIZARD_STEPS.findIndex((tab) => tab.id === activeTabId));
+  const currentStep = WIZARD_STEPS[stepIndex];
+  const isFirstStep = stepIndex === 0;
+  const isLastStep = stepIndex === WIZARD_STEPS.length - 1;
+  const currentErrors = displayedValidationStatus[currentStep.id]?.errors || [];
 
-  const stepperRef = useRef<HTMLDivElement | null>(null);
-  const scrollToStepper = () => {
+  const scrollToTop = () => {
     if (typeof window === 'undefined') return;
-    window.requestAnimationFrame(() => stepperRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
+    window.requestAnimationFrame(() => {
+      wizardTopRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    });
   };
 
-  const goToPricing = useCallback(() => {
-    revealTabValidation('data');
-    const latestValidation = validationEngine.validateTabData('data', dataRef.current.project);
-    setValidationStatus((prev) => ({ ...prev, data: latestValidation }));
+  const goNext = useCallback(async () => {
+    revealTabValidation(currentStep.id);
+    if (currentStep.id === 'data') dataTabFlushRef.current?.();
+    // Cada etapa só libera a próxima quando os campos obrigatórios dela estão ok.
+    const latestValidation = validationEngine.validateTabData(
+      currentStep.id,
+      dataManager.getTabData(dataRef.current, currentStep.id)
+    );
+    setValidationStatus((prev) => ({ ...prev, [currentStep.id]: latestValidation }));
     if (latestValidation.errors.length > 0) {
-      showNotification('error', 'Complete os dados obrigatórios do projeto antes de avançar.');
+      showNotification('error', `Complete os campos obrigatórios de "${currentStep.label}" antes de avançar.`);
+      scrollToTop();
       return;
     }
-    setStage('pricing');
-    const target = PRICING_TABS.some((tab) => tab.id === activeTabId) ? activeTabId : PRICING_TABS[0].id;
-    handleTabChange(target);
+    if (isLastStep) return;
+    const nextStep = WIZARD_STEPS[stepIndex + 1];
+    // Impostos: sugere a região a partir do endereço do cliente.
+    if (nextStep.id === 'taxes' && !dataRef.current.taxes?.region) {
+      const address = dataRef.current.project?.client?.address || {};
+      const region = [address.city, address.state].filter(Boolean).join(', ');
+      if (region) {
+        const updated = dataManager.updateTabData(dataRef.current, 'taxes', { ...dataRef.current.taxes, region });
+        dataRef.current = updated;
+        setData(updated);
+        setValidationStatus((prev) => ({ ...prev, taxes: validationEngine.validateTabData('taxes', updated.taxes) }));
+      }
+    }
+    await handleTabChange(nextStep.id, true);
+    scrollToTop();
+  }, [currentStep.id, currentStep.label, dataManager, handleTabChange, isLastStep, revealTabValidation, showNotification, stepIndex, validationEngine]);
+
+  const goBack = useCallback(async () => {
+    if (isFirstStep) {
+      setView('list');
+      return;
+    }
+    await handleTabChange(WIZARD_STEPS[stepIndex - 1].id, true);
+    scrollToTop();
+  }, [handleTabChange, isFirstStep, setView, stepIndex]);
+
+  /** Troca os dados do assistente (nova proposta ou edição) e volta ao passo 1. */
+  const loadIntoWizard = useCallback(async (nextData: ServiceDeskData, proposalId: string | null) => {
+    dataRef.current = nextData;
+    setData(nextData);
+    const validations: Record<string, TabValidationStatus> = {};
+    TAB_CONFIG.forEach((tab) => {
+      validations[tab.id] = validationEngine.validateTabData(tab.id, dataManager.getTabData(nextData, tab.id));
+    });
+    setValidationStatus(validations);
+    setRevealedValidationTabs(new Set());
+    calculationCache.invalidateRelatedCaches('data');
+    setEditingProposalId(proposalId);
+    setWizardKey((key) => key + 1);
+    setView('wizard');
+    persistPricingTab('data');
+    await navigation.navigateToTab('data', true);
+    dataManager.persistData(nextData).catch((error) => console.error('Error persisting Service Desk data:', error));
+    onDataChange?.(nextData);
     if (typeof window !== 'undefined') window.scrollTo?.({ top: 0 });
-  }, [activeTabId, handleTabChange, revealTabValidation, setStage, showNotification, validationEngine]);
+  }, [calculationCache, dataManager, navigation, onDataChange, setEditingProposalId, setView, validationEngine]);
 
-  const backToProject = useCallback(() => {
-    setStage('project');
-  }, [setStage]);
+  const startNewProposal = useCallback(() => {
+    loadIntoWizard(ServiceDeskDataManager.createEmptyData(), null);
+  }, [loadIntoWizard]);
 
-  const goPreviousPricingTab = useCallback(() => {
-    revealTabValidation(activeTabId);
-    if (pricingIndex <= 0) {
-      backToProject();
+  const editProposal = useCallback((proposal: ServiceDeskSavedProposal) => {
+    loadIntoWizard(restoreProposalData(proposal), proposal.id);
+  }, [loadIntoWizard]);
+
+  const removeProposal = useCallback((proposal: ServiceDeskSavedProposal) => {
+    if (typeof window !== 'undefined' && !window.confirm(`Excluir a proposta ${proposal.number} (${proposal.projectName})? Essa ação não pode ser desfeita.`)) return;
+    if (!deleteServiceDeskProposal(proposal.id)) {
+      showNotification('error', 'Não foi possível excluir a proposta.');
       return;
     }
-    handleTabChange(PRICING_TABS[pricingIndex - 1].id);
-    scrollToStepper();
-  }, [activeTabId, backToProject, handleTabChange, pricingIndex, revealTabValidation]);
+    if (editingProposalId === proposal.id) setEditingProposalId(null);
+    setSavedProposals(listServiceDeskProposals());
+    showNotification('success', `Proposta ${proposal.number} excluída.`);
+  }, [editingProposalId, setEditingProposalId, showNotification]);
 
-  const goNextPricingTab = useCallback(() => {
-    if (pricingIndex < PRICING_TABS.length - 1) {
-      revealTabValidation(activeTabId);
-      handleTabChange(PRICING_TABS[pricingIndex + 1].id);
-      scrollToStepper();
+  const saveProposal = useCallback(() => {
+    const record = saveServiceDeskProposal(dataRef.current, editingProposalId);
+    if (!record) {
+      showNotification('error', 'Não foi possível salvar: armazenamento do navegador cheio ou indisponível.');
+      return;
     }
-  }, [activeTabId, handleTabChange, pricingIndex, revealTabValidation]);
-
-  // Ao entrar na precificação com a aba "Dados" ativa (estado antigo salvo), vai para Equipe.
-  useEffect(() => {
-    if (stage === 'pricing' && activeTabId === 'data') {
-      handleTabChange(PRICING_TABS[0].id);
-    }
-  }, [stage, activeTabId, handleTabChange]);
+    setEditingProposalId(record.id);
+    setSavedProposals(listServiceDeskProposals());
+    setView('list');
+    showNotification(
+      record.contractPrice > 0 ? 'success' : 'warning',
+      record.contractPrice > 0
+        ? `Proposta ${record.number} salva.`
+        : `Proposta ${record.number} salva sem preço. Edite e calcule o Orçamento.`
+    );
+    if (typeof window !== 'undefined') window.scrollTo?.({ top: 0 });
+  }, [editingProposalId, setEditingProposalId, setView, showNotification]);
 
   const renderTabComponent = (tab: typeof TAB_CONFIG[number]) => {
     const TabComponent = tab.component;
@@ -777,6 +836,7 @@ export function ServiceDeskPricingSystem({
 
     if (tab.id === 'data') {
       additionalProps.onDimensionTeam = handleDimensionTeamFromData;
+      additionalProps.flushRef = dataTabFlushRef;
     }
     if (tab.id === 'team') {
       additionalProps.fullData = data;
@@ -821,6 +881,7 @@ export function ServiceDeskPricingSystem({
         }
       >
         <TabComponent
+          key={`${wizardKey}-${tab.id}`}
           data={tabData}
           onUpdate={(nextTabData: any) => handleDataUpdate(tab.id, nextTabData)}
           onAutoSave={(nextTabData: any) => handleAutoSave(tab.id, nextTabData)}
@@ -832,217 +893,186 @@ export function ServiceDeskPricingSystem({
     );
   };
 
-  const stepStatus = (tabId: string) => {
-    const status = displayedValidationStatus[tabId];
-    // Só marca como concluída a etapa que o usuário já visitou.
-    if (!status || !revealedValidationTabs.has(tabId)) return 'pending';
-    if (status.errors.length > 0) return 'error';
-    if ((status.completionPercentage ?? 0) >= 100 && status.warnings.length === 0) return 'done';
-    if (status.warnings.length > 0) return 'warning';
-    return (status.completionPercentage ?? 0) > 0 ? 'progress' : 'pending';
-  };
-
   const projectName = data.project?.name || 'Novo projeto de Service Desk';
   const clientName = data.project?.client?.name || '';
-  const contractMonths = data.project?.contractPeriod?.durationMonths || 0;
+  const editingProposal = savedProposals.find((item) => item.id === editingProposalId) || null;
+  const formatDateTime = (value: string) => {
+    try {
+      return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value));
+    } catch {
+      return value;
+    }
+  };
 
-  const StageHeader = (
-    <div className="rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 shadow-sm">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0">
+  const listView = (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--crm-muted)]">Service Desk</p>
-          <h2 className="mt-0.5 truncate text-xl font-bold text-[var(--crm-ink)]">{projectName}</h2>
-          {clientName ? <p className="text-sm text-[var(--crm-muted)]">{clientName}</p> : null}
+          <h2 className="mt-0.5 text-xl font-bold text-[var(--crm-ink)]">Propostas de Service Desk</h2>
+          <p className="text-sm text-[var(--crm-muted)]">
+            Crie uma proposta e preencha uma etapa por vez. No fim, salve para editar ou excluir depois.
+          </p>
         </div>
-        <ol className="flex items-center gap-2 text-sm" aria-label="Etapas">
-          {[
-            { key: 'project', label: 'Dados do projeto' },
-            { key: 'pricing', label: 'Precificação' }
-          ].map((step, index) => {
-            const isActive = stage === step.key;
-            const isDone = step.key === 'project' && stage === 'pricing';
-            return (
-              <li key={step.key} className="flex items-center gap-2">
-                {index > 0 ? <span className="h-px w-8 bg-[var(--crm-border)]" aria-hidden /> : null}
-                <button
-                  type="button"
-                  onClick={() => (step.key === 'project' ? backToProject() : goToPricing())}
-                  className={`flex items-center gap-2 rounded-full border px-3 py-1.5 font-medium transition-colors ${
-                    isActive
-                      ? 'border-[var(--crm-accent)] bg-[var(--crm-accent-soft)] text-[var(--crm-ink)]'
-                      : 'border-[var(--crm-border)] text-[var(--crm-muted)] hover:text-[var(--crm-ink)]'
-                  }`}
-                  aria-current={isActive ? 'step' : undefined}
+        <Button onClick={startNewProposal} className="gap-2 bg-[var(--crm-accent)] text-white hover:opacity-90">
+          <Plus className="h-4 w-4" />
+          Nova proposta
+        </Button>
+      </div>
+
+      {savedProposals.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[var(--crm-border)] p-10 text-center">
+          <FileText className="mx-auto h-8 w-8 text-[var(--crm-muted)]" />
+          <p className="mt-3 font-medium text-[var(--crm-ink)]">Nenhuma proposta salva ainda</p>
+          <p className="text-sm text-[var(--crm-muted)]">Clique em Nova proposta para começar pelos dados do projeto.</p>
+        </div>
+      ) : (
+        <ul className="space-y-3" aria-label="Propostas salvas">
+          {savedProposals.map((proposal) => (
+            <li
+              key={proposal.id}
+              className="grid gap-4 rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-4 shadow-sm lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center"
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-md bg-[var(--crm-accent-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--crm-ink)]">{proposal.number}</span>
+                  <h3 className="truncate font-semibold text-[var(--crm-ink)]">{proposal.projectName}</h3>
+                </div>
+                <p className="mt-1 text-sm text-[var(--crm-muted)]">
+                  {proposal.clientName || 'Cliente não informado'}
+                  {proposal.contractMonths ? ` · contrato de ${proposal.contractMonths} meses` : ''}
+                  {` · atualizada em ${formatDateTime(proposal.updatedAt)}`}
+                </p>
+              </div>
+              <dl className="grid grid-cols-4 gap-4 text-sm lg:text-right">
+                <div>
+                  <dt className="text-[11px] text-[var(--crm-muted)]">Preço mensal</dt>
+                  <dd className="font-semibold tabular-nums text-[var(--crm-ink)]">{formatCurrency(proposal.monthlyPrice)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] text-[var(--crm-muted)]">Contrato</dt>
+                  <dd className="font-semibold tabular-nums text-[var(--crm-ink)]">{formatCurrency(proposal.contractPrice ?? proposal.monthlyPrice)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] text-[var(--crm-muted)]">Margem</dt>
+                  <dd className="font-semibold tabular-nums text-[var(--crm-ink)]">{proposal.marginPct.toFixed(1)}%</dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] text-[var(--crm-muted)]">Equipe</dt>
+                  <dd className="font-semibold tabular-nums text-[var(--crm-ink)]">{proposal.headcount}</dd>
+                </div>
+              </dl>
+              <div className="flex gap-2 lg:justify-end">
+                <Button variant="outline" size="sm" onClick={() => editProposal(proposal)} className="gap-1.5">
+                  <Pencil className="h-3.5 w-3.5" />
+                  Editar
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => removeProposal(proposal)}
+                  className="gap-1.5 border-red-300 text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950"
                 >
-                  <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
-                    isDone ? 'bg-emerald-600 text-white' : isActive ? 'bg-[var(--crm-accent)] text-white' : 'bg-[var(--crm-surface-2)] text-[var(--crm-muted)]'
-                  }`}>
-                    {isDone ? <Check className="h-3 w-3" /> : index + 1}
-                  </span>
-                  {step.label}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Excluir
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
+  const wizardView = (
+    <div className="space-y-5">
+      {/* Cabeçalho da etapa atual */}
+      <div ref={wizardTopRef} className="scroll-mt-4 rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--crm-muted)]">
+              Service Desk · {editingProposal ? `Editando ${editingProposal.number}` : 'Nova proposta'}
+            </p>
+            <p className="truncate text-sm text-[var(--crm-muted)]">
+              {projectName}{clientName ? ` · ${clientName}` : ''}
+            </p>
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => setView('list')} className="gap-1.5 text-[var(--crm-muted)]">
+            <List className="h-4 w-4" />
+            Propostas salvas
+          </Button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-2xl font-bold text-[var(--crm-ink)]">
+            {currentStep.label}
+            {(currentStep as any).isOptional ? <span className="ml-2 text-sm font-normal text-[var(--crm-muted)]">(opcional)</span> : null}
+          </h2>
+          <span className="text-sm font-medium text-[var(--crm-muted)]">Etapa {stepIndex + 1} de {WIZARD_STEPS.length}</span>
+        </div>
+        <p className="mt-1 text-sm text-[var(--crm-muted)]">{currentStep.description}</p>
+        <div
+          className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-[var(--crm-chart-track)]"
+          role="progressbar"
+          aria-valuemin={1}
+          aria-valuemax={WIZARD_STEPS.length}
+          aria-valuenow={stepIndex + 1}
+          aria-label="Progresso da proposta"
+        >
+          <div
+            className="h-full rounded-full bg-[var(--crm-accent)] transition-all"
+            style={{ width: `${((stepIndex + 1) / WIZARD_STEPS.length) * 100}%` }}
+          />
+        </div>
+      </div>
+
+      {currentErrors.length > 0 ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            Falta preencher: {currentErrors.map((error) => error.message).join(' · ')}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* Conteúdo da etapa (somente esta) */}
+      <div>{renderTabComponent(currentStep)}</div>
+
+      {isLastStep ? (
+        <Suspense fallback={null}>
+          <ServiceDeskQuickEstimate defaultOpen={false} />
+        </Suspense>
+      ) : null}
+
+      {/* Rodapé fixo: Voltar / Avançar / Salvar */}
+      <div className="sticky bottom-0 z-10 -mx-1 rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)]/95 p-4 shadow-lg backdrop-blur">
+        <div className="flex items-center justify-between gap-3">
+          <Button variant="outline" onClick={goBack} className="gap-1.5">
+            <ChevronLeft className="h-4 w-4" />
+            {isFirstStep ? 'Propostas' : 'Voltar'}
+          </Button>
+          <p className="hidden text-sm text-[var(--crm-muted)] sm:block">
+            {isLastStep
+              ? 'Revise a análise e salve a proposta.'
+              : `Próxima: ${WIZARD_STEPS[stepIndex + 1].label}`}
+          </p>
+          {isLastStep ? (
+            <Button onClick={saveProposal} className="gap-2 bg-[var(--crm-accent)] text-white hover:opacity-90">
+              <Save className="h-4 w-4" />
+              {editingProposal ? 'Salvar alterações' : 'Salvar proposta'}
+            </Button>
+          ) : (
+            <Button onClick={goNext} className="gap-2 bg-[var(--crm-accent)] text-white hover:opacity-90">
+              Avançar
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );
 
-  if (stage === 'project') {
-    return (
-      <div className="service-desk-theme mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
-        {StageHeader}
-        <div>
-          <h3 className="text-lg font-semibold text-[var(--crm-ink)]">Etapa 1 · Dados do projeto</h3>
-          <p className="text-sm text-[var(--crm-muted)]">
-            Informe projeto, cliente, volume de chamados, cobertura e período do contrato. A precificação abre depois que você avançar.
-          </p>
-        </div>
-
-        {renderTabComponent(TAB_CONFIG[0])}
-
-        <div className="sticky bottom-0 z-10 -mx-1 rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)]/95 p-4 shadow-lg backdrop-blur">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="text-sm">
-              {dataErrors.length > 0 ? (
-                <p className="text-red-600 dark:text-red-400">
-                  Falta preencher: {dataErrors.map((error) => error.message).join(' · ')}
-                </p>
-              ) : (
-                <p className="text-[var(--crm-muted)]">Revise os dados e avance para montar equipe, custos e preço.</p>
-              )}
-            </div>
-            <Button onClick={goToPricing} className="gap-2 bg-[var(--crm-accent)] text-white hover:opacity-90">
-              Avançar para a precificação
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="service-desk-theme mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
-      {StageHeader}
-
-      {/* Resumo do projeto + indicadores */}
-      <div className="rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-2 text-xs">
-            {[
-              summary.monthlyCalls ? `${formatNumber(summary.monthlyCalls)} chamados/mês` : null,
-              summary.coverage && summary.coverage !== '—' ? `Cobertura ${summary.coverage}` : null,
-              summary.tma ? `TMA ${summary.tma} min` : null,
-              contractMonths ? `Contrato de ${contractMonths} meses` : null
-            ].filter(Boolean).map((chip) => (
-              <span key={chip as string} className="rounded-md border border-[var(--crm-border)] bg-[var(--crm-surface-2)] px-2 py-1 font-medium text-[var(--crm-muted)]">
-                {chip}
-              </span>
-            ))}
-          </div>
-          <Button variant="outline" size="sm" onClick={backToProject} className="gap-1.5">
-            <Pencil className="h-3.5 w-3.5" />
-            Editar dados do projeto
-          </Button>
-        </div>
-        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[
-            { label: 'Preço mensal', value: formatCurrency(summary.totalPrice), hint: summary.totalPrice > 0 ? 'com impostos e margem' : 'calculado no Orçamento' },
-            { label: 'Custo mensal', value: formatCurrency(summary.totalCosts), hint: 'equipe, impostos e outros custos' },
-            { label: 'Margem', value: `${summary.marginPct.toFixed(1)}%`, hint: `alvo ${data?.budget?.margin?.targetMargin || 0}%` },
-            { label: 'Equipe', value: `${summary.headcount} pessoas`, hint: `${data.team?.length || 0} cargos` }
-          ].map((metric) => (
-            <div key={metric.label} className="rounded-xl border border-[var(--crm-border)] bg-[var(--crm-surface-2)] p-3">
-              <p className="text-[11px] font-medium text-[var(--crm-muted)]">{metric.label}</p>
-              <p className="mt-0.5 text-lg font-semibold tabular-nums text-[var(--crm-ink)]">{metric.value}</p>
-              <p className="text-[11px] text-[var(--crm-muted)]">{metric.hint}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Etapas da precificação */}
-      <div ref={stepperRef} className="scroll-mt-4 rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 shadow-sm">
-        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-lg font-semibold text-[var(--crm-ink)]">
-            Etapa 2 · Precificação <span className="font-normal text-[var(--crm-muted)]">— {currentPricingTab.label}</span>
-          </h3>
-          <span className="text-xs text-[var(--crm-muted)]">Passo {pricingIndex + 1 || 1} de {PRICING_TABS.length}</span>
-        </div>
-        <nav aria-label="Etapas da precificação">
-          <ol className="flex flex-wrap gap-1.5">
-            {PRICING_TABS.map((tab, index) => {
-              const isActive = tab.id === currentPricingTab.id;
-              const status = stepStatus(tab.id);
-              return (
-                <li key={tab.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      revealTabValidation(activeTabId);
-                      handleTabChange(tab.id);
-                    }}
-                    title={tab.description}
-                    aria-current={isActive ? 'step' : undefined}
-                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'border-[var(--crm-accent)] bg-[var(--crm-accent-soft)] text-[var(--crm-ink)]'
-                        : 'border-[var(--crm-border)] text-[var(--crm-muted)] hover:text-[var(--crm-ink)]'
-                    }`}
-                  >
-                    <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
-                      status === 'done' ? 'bg-emerald-600 text-white'
-                        : status === 'error' ? 'bg-red-600 text-white'
-                        : status === 'warning' ? 'bg-amber-500 text-white'
-                        : isActive ? 'bg-[var(--crm-accent)] text-white'
-                        : 'bg-[var(--crm-surface-2)] text-[var(--crm-muted)]'
-                    }`}>
-                      {status === 'done' ? <Check className="h-3 w-3" /> : status === 'error' ? '!' : index + 1}
-                    </span>
-                    {tab.shortLabel}
-                    {(tab as any).isOptional ? <span className="text-[10px] text-[var(--crm-muted)]">(opcional)</span> : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
-        <p className="mt-3 text-sm text-[var(--crm-muted)]">{currentPricingTab.description}</p>
-
-        {displayedValidationStatus[currentPricingTab.id]?.errors?.length ? (
-          <Alert variant="destructive" className="mt-4">
-            <AlertDescription>
-              {displayedValidationStatus[currentPricingTab.id].errors.map((error) => error.message).join(' · ')}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
-        <div className="mt-6">
-          {renderTabComponent(currentPricingTab)}
-        </div>
-
-        <div className="mt-6 flex items-center justify-between border-t border-[var(--crm-border)] pt-4">
-          <Button variant="outline" onClick={goPreviousPricingTab} className="gap-1.5">
-            <ChevronLeft className="h-4 w-4" />
-            {pricingIndex <= 0 ? 'Dados do projeto' : PRICING_TABS[pricingIndex - 1].shortLabel}
-          </Button>
-          {pricingIndex < PRICING_TABS.length - 1 ? (
-            <Button onClick={goNextPricingTab} className="gap-1.5 bg-[var(--crm-accent)] text-white hover:opacity-90">
-              {PRICING_TABS[pricingIndex + 1].shortLabel}
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          ) : (
-            <span className="text-sm text-[var(--crm-muted)]">Última etapa</span>
-          )}
-        </div>
-      </div>
-
-      {/* Conferência com o mercado (opcional, recolhida) */}
-      <Suspense fallback={null}>
-        <ServiceDeskQuickEstimate defaultOpen={false} />
-      </Suspense>
+      {view === 'list' ? listView : wizardView}
 
       {/* Enhanced Navigation Validation Dialog */}
       {navigation.showValidationDialog && navigation.validationData && (

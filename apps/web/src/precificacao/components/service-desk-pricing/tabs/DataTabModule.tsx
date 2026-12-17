@@ -27,6 +27,8 @@ export interface DataTabModuleProps {
   validation?: TabValidationStatus;
   isLoading?: boolean;
   onAutoSave?: (data: ProjectData) => void;
+  /** Recebe uma função que grava na hora o que aguarda o auto-save (usada pelo botão Avançar). */
+  flushRef?: { current: (() => void) | null };
   onDimensionTeam?: (projectData: ProjectData, dimensionedTeam: any[], generatedSchedules?: any[]) => void;
 }
 
@@ -36,6 +38,7 @@ export function DataTabModule({
   validation, 
   isLoading = false,
   onAutoSave,
+  flushRef,
   onDimensionTeam
 }: DataTabModuleProps) {
   const [localData, setLocalData] = useState<ProjectData>(data);
@@ -130,6 +133,16 @@ export function DataTabModule({
     if (pendingSaveRef.current.pending) onAutoSave?.(pendingSaveRef.current.data);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (!flushRef) return undefined;
+    flushRef.current = () => {
+      if (!pendingSaveRef.current.pending) return;
+      onAutoSave?.(pendingSaveRef.current.data);
+      pendingSaveRef.current = { ...pendingSaveRef.current, pending: false };
+      setHasChanges(false);
+    };
+    return () => { flushRef.current = null; };
+  }, [flushRef, onAutoSave]);
 
   // Update local data when prop changes (only if values actually changed)
   const dataRef = useRef(data);
