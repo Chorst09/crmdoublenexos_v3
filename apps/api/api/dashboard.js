@@ -346,6 +346,13 @@ export default async function handler(req) {
         return Response.json(await buildGeneralDashboard(req.user));
       }
 
+      if (type === 'module-overview') {
+        // Visão dos módulos usada pelo dashboard executivo (useExecutiveModules)
+        const market = String(req.query?.market || 'B2B').trim().toUpperCase() === 'B2G' ? 'B2G' : 'B2B';
+        const overview = await buildGeneralDashboard(req.user);
+        return Response.json({ ...overview, market });
+      }
+
       if (type === 'executive') {
         // Dashboard Executivo
         const monthsBack = parseInt(period);

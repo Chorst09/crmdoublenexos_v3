@@ -666,7 +666,7 @@ export default function Oportunidades() {
     const normalizedName = agencyName.trim();
     
     // Buscar se órgão já existe
-    const response = await fetch(buildApiUrl('/api/companies'), {
+    const response = await fetch(buildApiUrl('/companies'), {
       headers: getAuthHeaders()
     }).then(r => r.json());
 
@@ -691,7 +691,7 @@ export default function Oportunidades() {
     
     // Criar novo órgão
     console.log('[B2G] Criando novo órgão:', normalizedName);
-    const newAgency = await fetch(buildApiUrl('/api/companies'), {
+    const newAgency = await fetch(buildApiUrl('/companies'), {
       method: 'POST',
       headers: getAuthHeaders(),
       body: JSON.stringify({

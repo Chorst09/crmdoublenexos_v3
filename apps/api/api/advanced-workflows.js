@@ -246,19 +246,19 @@ async function executeAction(action, triggerData, executionId) {
       };
     
     case 'UPDATE_OPPORTUNITY':
-      return await updateOpportunity(params, triggerData);
+      throw new Error('Ação de workflow "UPDATE_OPPORTUNITY" ainda não está implementada');
     
     case 'ASSIGN_TO_USER':
-      return await assignToUser(params, triggerData);
+      throw new Error('Ação de workflow "ASSIGN_TO_USER" ainda não está implementada');
     
     case 'CREATE_APPROVAL_REQUEST':
-      return await createApprovalRequest(params, triggerData);
+      throw new Error('Ação de workflow "CREATE_APPROVAL_REQUEST" ainda não está implementada');
     
     case 'ESCALATE':
-      return await escalateToManager(params, triggerData);
+      throw new Error('Ação de workflow "ESCALATE" ainda não está implementada');
     
     case 'WEBHOOK':
-      return await callWebhook(params, triggerData);
+      throw new Error('Ação de workflow "WEBHOOK" ainda não está implementada');
     
     default:
       throw new Error(`Tipo de ação não suportado: ${type}`);

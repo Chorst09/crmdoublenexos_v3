@@ -6,7 +6,6 @@ import PageHeader from '../components/PageHeader';
 import SellerProfile from '../components/SellerProfile';
 import DashboardKPICard from '../components/DashboardKPICard';
 import ModernTable from '../components/ModernTable';
-import CompactTable from '../components/CompactTable';
 import Modal from '../components/Modal';
 import CompanyDocuments from '../components/CompanyDocuments';
 import { API_ENDPOINTS, buildApiUrl, getAuthHeaders } from '../config/api';
@@ -26,6 +25,8 @@ const BRAZIL_UFS = [
   'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI',
   'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
 ];
+
+const PAGE_SIZE = 20;
 
 const initialFormData = (clientType = 'B2B') => ({
   name: '',
@@ -182,16 +183,7 @@ export default function Empresas({ clientType = 'B2B' }) {
   const [editingCompany, setEditingCompany] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  
-  // M08: Paginação via API (backend já suporta ?page=N&limit=M)
-  const [pagination, setPagination] = useState({
-    page: 1,
-    limit: 20,
-    total: 0,
-    pages: 0
-  });
-  const [enablePagination, setEnablePagination] = useState(true); // Toggle para testar
-  
+  const [currentPage, setCurrentPage] = useState(1);
   const [saving, setSaving] = useState(false);
   const [companyKickoffs, setCompanyKickoffs] = useState([]);
   const [companyKickoffsLoading, setCompanyKickoffsLoading] = useState(false);
@@ -226,48 +218,20 @@ export default function Empresas({ clientType = 'B2B' }) {
 
   const empresasArray = Array.isArray(empresas) ? empresas : [];
 
-  const loadEmpresas = async (page = 1, limit = 20) => {
+  const loadEmpresas = async () => {
     try {
       setLoading(true);
-      
-      // M08: Usar paginação se habilitada
-      const url = enablePagination
-        ? `${API_ENDPOINTS.companies}?clientType=${pageClientType}&page=${page}&limit=${limit}`
-        : `${API_ENDPOINTS.companies}?clientType=${pageClientType}`;
-      
-      const response = await fetch(url, { headers: getAuthHeaders() });
+      const response = await fetch(`${API_ENDPOINTS.companies}?clientType=${pageClientType}`, { headers: getAuthHeaders() });
       if (!response.ok) return;
-      
       const data = await response.json();
-      
-      // Backend retorna {data, pagination} quando page está presente
-      if (enablePagination && data.data) {
-        setEmpresas(Array.isArray(data.data) ? data.data : []);
-        setPagination(data.pagination || {
-          page: 1,
-          limit: data.data.length,
-          total: data.data.length,
-          pages: 1
-        });
-      } else {
-        // Fallback para backend sem paginação (array direto)
-        setEmpresas(Array.isArray(data) ? data : []);
-        setPagination({
-          page: 1,
-          limit: data.length,
-          total: data.length,
-          pages: 1
-        });
-      }
+      // Aceita tanto array direto quanto resposta paginada { data, pagination }
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
+      setEmpresas(list);
     } catch (error) {
       console.error('Erro ao carregar empresas:', error);
     } finally {
       setLoading(false);
     }
-  };
-
-  const handlePageChange = (newPage) => {
-    loadEmpresas(newPage, pagination.limit);
   };
 
   useEffect(() => {
@@ -326,8 +290,11 @@ export default function Empresas({ clientType = 'B2B' }) {
     }
   };
 
-  const filteredEmpresas = useMemo(() => {
+  useEffect(() => {
     setCurrentPage(1);
+  }, [searchTerm, statusFilter, pageClientType]);
+
+  const filteredEmpresas = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
     return empresasArray.filter((e) => {
       if (statusFilter && e.status !== statusFilter) return false;
@@ -348,7 +315,10 @@ export default function Empresas({ clientType = 'B2B' }) {
     });
   }, [empresasArray, searchTerm, statusFilter]);
 
-  const totalPages = Math.ceil(filteredEmpresas.length / PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(filteredEmpresas.length / PAGE_SIZE));
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
   const paginatedEmpresas = filteredEmpresas.slice(
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE
@@ -764,19 +734,13 @@ export default function Empresas({ clientType = 'B2B' }) {
         <DashboardKPICard title="Warm" value={kpis.warm} subtitle="Score 60-79" icon={Sparkles} color="yellow" />
       </div>
 
-      <CompactTable
+      <ModernTable
         title={`Lista de ${entityLabelPlural}`}
-        data={enablePagination ? empresas : paginatedEmpresas}
+        data={paginatedEmpresas}
         columns={columns}
         searchTerm={searchTerm}
         onSearchChange={setSearchTerm}
-        pagination={enablePagination ? paginationInfo : {
-          currentPage,
-          totalPages: Math.ceil(filteredEmpresas.length / itemsPerPage),
-          itemsPerPage,
-          totalItems: filteredEmpresas.length,
-          onPageChange: (page) => setCurrentPage(page)
-        }}
+        pagination={filteredEmpresas.length > PAGE_SIZE ? paginationInfo : null}
         filters={[
           {
             label: 'Status',

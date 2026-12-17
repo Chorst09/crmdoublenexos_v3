@@ -157,7 +157,7 @@ async function syncSimulatorLicitacoes(options = {}) {
     const duration = Date.now() - startTime;
 
     if (!quiet) {
-      console.log(`[simulator-sync] Concluído em ${duration}ms: ${sync} novas, ${updated} atualizadas, ${skipped} ignoradas`);
+      console.log(`[simulator-sync] Concluído em ${duration}ms: ${synced} novas, ${updated} atualizadas, ${skipped} ignoradas`);
     }
 
     return { synced, updated, skipped, duration };
