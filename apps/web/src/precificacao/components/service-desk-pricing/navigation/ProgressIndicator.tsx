@@ -273,7 +273,7 @@ export function ProgressIndicator({
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-2">
                   <div className="w-2 h-2 bg-primary rounded-full animate-pulse" />
-                  <span className="text-sm font-medium text-primary-foreground/80">
+                  <span className="text-sm font-medium text-[var(--crm-ink)]">
                     Trabalhando em: {tabs.find(t => t.id === activeTab)?.label || 'Desconhecido'}
                   </span>
                 </div>

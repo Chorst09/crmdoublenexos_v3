@@ -144,11 +144,12 @@ export class ServiceDeskDataManager {
       taxes: {
         region: '',
         icms: 0,
-        pis: 1.65,
-        cofins: 7.6,
+        // Lucro Presumido, serviços: alíquotas efetivas sobre a receita
+        pis: 0.65,
+        cofins: 3,
         iss: 5,
-        ir: 15,
-        csll: 9,
+        ir: 4.8,
+        csll: 2.88,
         customTaxes: [],
         taxRegime: TaxRegime.LUCRO_PRESUMIDO
       },

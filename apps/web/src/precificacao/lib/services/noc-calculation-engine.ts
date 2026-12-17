@@ -11,7 +11,7 @@ export class NOCCalculationEngine {
    */
   static calculateAll(data: NOCPricingData): NOCCalculations {
     // Custos mensais
-    const monthlyTeamCost = this.calculateMonthlyTeamCost(data.team);
+    const monthlyTeamCost = this.calculateMonthlyTeamCost(data.team, data.variables?.laborChargesPercent ?? 70);
     const monthlyOperationalCost = this.calculateMonthlyOperationalCost(data.operationalCosts);
     const monthlyInfrastructureCost = this.calculateMonthlyInfrastructureCost(data);
     const monthlyLicenseCost = this.calculateMonthlyLicenseCost(data);
@@ -54,14 +54,19 @@ export class NOCCalculationEngine {
       : 0;
     const marketSuggestedMonthly = marketNOCMonthly + marketSOCMonthly + marketSIEMMonthly;
 
-    // Preços finais
-    const finalMonthlyPrice = Math.max(priceWithTaxes, marketSuggestedMonthly);
+    // Preços finais: piso de mercado é opcional (variables.useMarketFloor, padrão ligado)
+    const useMarketFloor = data.variables?.useMarketFloor ?? true;
+    const finalMonthlyPrice = useMarketFloor ? Math.max(priceWithTaxes, marketSuggestedMonthly) : priceWithTaxes;
     const finalAnnualPrice = finalMonthlyPrice * 12;
 
     // Métricas
-    const roi = this.calculateROI(finalAnnualPrice, annualTotalCost);
-    const paybackMonths = this.calculatePayback(monthlyTotalCost, finalMonthlyPrice);
-    const profitability = ((finalMonthlyPrice - monthlyTotalCost) / finalMonthlyPrice) * 100;
+    const roi = this.calculateROI(finalAnnualPrice - taxesOnRevenue * 12, annualTotalCost);
+    const paybackMonths = this.calculatePayback(monthlyTotalCost, finalMonthlyPrice - taxesOnRevenue);
+    // Rentabilidade líquida: desconta os impostos sobre o faturamento (antes eram contados como lucro).
+    const taxesOnRevenue = finalMonthlyPrice * Math.min(0.95, Math.max(0, totalTaxRate));
+    const profitability = finalMonthlyPrice > 0
+      ? ((finalMonthlyPrice - taxesOnRevenue - monthlyTotalCost) / finalMonthlyPrice) * 100
+      : 0;
 
     // Comparação de mercado
     const marketAverage = marketSuggestedMonthly;
@@ -151,9 +156,11 @@ export class NOCCalculationEngine {
     const parsers = (siem.customParsers || 0) * (siem.parserMonthlyCost || 0);
     const platformMultiplier = this.getSIEMPlatformMultiplier(siem.platform);
     const logSourceComplexity = Math.max(0, (siem.logSources || 0) - 5) * 120;
-    const onboarding = this.calculateMonthlySetup(data) * 0.5;
+    // Onboarding é amortizado uma única vez: no SOC quando ativo, senão aqui (antes somava 150%).
+    const onboarding = data.security?.soc?.enabled ? 0 : this.calculateMonthlySetup(data);
 
-    return ((siem.baseMonthly || 0) + ingestion + storage + rules + parsers + logSourceComplexity + onboarding) * hotRetentionFactor * platformMultiplier;
+    // Retenção quente maior encarece ingestão/armazenamento, não regras e parsers.
+    return ((siem.baseMonthly || 0) + (ingestion + storage) * hotRetentionFactor + rules + parsers + logSourceComplexity + onboarding) * platformMultiplier;
   }
 
   private static calculateMonthlySetup(data: NOCPricingData): number {
@@ -196,17 +203,16 @@ export class NOCCalculationEngine {
   /**
    * Calcula custo mensal da equipe
    */
-  private static calculateMonthlyTeamCost(team: NOCTeamMember[]): number {
+  private static calculateMonthlyTeamCost(team: NOCTeamMember[], laborChargesPercent = 70): number {
+    const charges = Math.max(0, laborChargesPercent) / 100;
     return team.reduce((total, member) => {
-      const baseCost = member.monthlySalary + member.benefits;
-      
-      // Adiciona custo de cobertura (turnos noturnos e finais de semana custam mais)
-      let coverageMultiplier = 1;
-      if (member.shift === 'night') {
-        coverageMultiplier = 1.3; // 30% adicional para turno noturno
-      }
-      
-      return total + (baseCost * coverageMultiplier);
+      const salary = member.monthlySalary || 0;
+      // Adicional noturno CLT (20% sobre o salário das horas noturnas):
+      // turno noturno integral = 20%; escala rotativa ≈ 1/3 das horas à noite.
+      const nightShare = member.shift === 'night' ? 1 : member.shift === 'rotating' ? 1 / 3 : 0;
+      const nightPremium = salary * 0.2 * nightShare;
+      // Encargos incidem sobre salário + adicional; benefícios entram pelo valor.
+      return total + (salary + nightPremium) * (1 + charges) + (member.benefits || 0);
     }, 0);
   }
 
@@ -317,6 +323,7 @@ export class NOCCalculationEngine {
       custom: 1.0
     };
     
+    if (!tools || tools.length === 0) return 1;
     const avgCost = tools.reduce((sum, tool) => sum + (toolCosts[tool] || 1.0), 0) / tools.length;
     return avgCost;
   }
@@ -419,13 +426,14 @@ export class NOCCalculationEngine {
     const ratio = devicesPerAnalyst[serviceLevel] || 150;
     const baseAnalysts = Math.ceil(deviceCount / ratio);
     
-    // Multiplicador de cobertura (turnos)
+    // FTE por posição = horas de cobertura/semana ÷ horas produtivas por pessoa
+    // (44h CLT com ~20% de shrinkage: férias, folgas, treinamento, ausências).
     const coverageMultipliers: Record<NOCCoverage, number> = {
-      '8x5': 1,
-      '12x5': 1.5,
-      '12x6': 1.8,
-      '24x5': 3,
-      '24x7': 4
+      '8x5': 40 / 35.2,
+      '12x5': 60 / 35.2,
+      '12x6': 72 / 35.2,
+      '24x5': 120 / 35.2,
+      '24x7': 168 / 35.2
     };
     
     const totalAnalysts = Math.ceil(baseAnalysts * (coverageMultipliers[coverage] || 1));

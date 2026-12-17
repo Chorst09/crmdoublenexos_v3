@@ -5,6 +5,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { useConfigurationStore } from '@/lib/stores/configuration-store';
+import { effectiveServiceTaxRates } from '@/lib/pricing/tax-rates';
 
 interface TaxesTabProps {
   data: {
@@ -28,26 +29,15 @@ export function TaxesTab({ data, onChange }: TaxesTabProps) {
     if (regime) {
       setNocConfig({ taxRegimeId: regimeId });
 
-      if (regime.type === 'iva') {
-        const ivaTotal = regime.ivaTotal || 0;
-        onChange({
-          federalTax: ivaTotal,
-          stateTax: 0,
-          municipalTax: 0,
-          socialCharges: 0
-        });
-      } else {
-        const federal = (regime.pis || 0) + (regime.cofins || 0) + (regime.irpj || 0) + (regime.csll || 0);
-        const state = regime.icms || 0;
-        const municipal = regime.iss || 0;
-        const social = regime.anexoI || regime.anexoIII || regime.meiTaxa || 0;
-        onChange({
-          federalTax: federal,
-          stateTax: state,
-          municipalTax: municipal,
-          socialCharges: social
-        });
-      }
+      // Alíquotas EFETIVAS para serviços: IRPJ/CSLL sobre a base presumida,
+      // sem ICMS (não incide em serviço), Simples no Anexo III.
+      const rates = effectiveServiceTaxRates(regime);
+      onChange({
+        federalTax: rates.pis + rates.cofins + rates.irpj + rates.csll + rates.unified,
+        stateTax: 0,
+        municipalTax: rates.iss,
+        socialCharges: 0
+      });
     }
   };
 

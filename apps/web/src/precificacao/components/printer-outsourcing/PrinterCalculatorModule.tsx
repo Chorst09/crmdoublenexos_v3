@@ -21,6 +21,7 @@ import {
 } from "./adapters/pdf"
 import { ProposalData, ClientData as PDFClientData } from "./adapters/pdf"
 import { useConfigurationStore } from "./adapters/configuration-store"
+import { effectiveRentalTaxRates } from "@/lib/pricing/tax-rates"
 import { blobToBase64, storePDF } from "./adapters/pdf"
 
 interface PrinterItem {
@@ -167,10 +168,22 @@ export function PrinterCalculatorModule({ onBack, onNavigateToProposals, printer
         "A3 Colorida": 0.50
     }
 
+    // Divisor comercial (impostos de locação + margem + comissão + operacional).
+    // Suprimentos por página também precisam de mark-up: antes eram cobrados a preço de custo.
+    const aliquotaLocacaoPercent = effectiveRentalTaxRates(regimeAtivo).total
+    const divisorComercial = 1
+        - aliquotaLocacaoPercent / 100
+        - (outsourcingConfig.margemPadrao || 0) / 100
+        - (outsourcingConfig.comissaoVenda || 0) / 100
+        - (outsourcingConfig.custosOperacionais || 0) / 100
+    const precoPaginaComMarkup = (custoPagina: number) =>
+        divisorComercial > 0.05 ? custoPagina / divisorComercial : custoPagina
+
     const adicionarItemManual = () => {
         if (!novoTipo || novoVolume <= 0) return
 
-        const custoUnitario = novoCusto > 0 ? novoCusto : custosBase[novoTipo as keyof typeof custosBase] || 0.08
+        const custoBasePagina = novoCusto > 0 ? novoCusto : custosBase[novoTipo as keyof typeof custosBase] || 0.08
+        const custoUnitario = precoPaginaComMarkup(custoBasePagina)
         const custoMensal = novoVolume * custoUnitario
         const custoAnual = custoMensal * novoPrazo
 
@@ -199,13 +212,8 @@ export function PrinterCalculatorModule({ onBack, onNavigateToProposals, printer
         const margemRate = (outsourcingConfig.margemPadrao || 0) / 100
         const comissaoRate = (outsourcingConfig.comissaoVenda || 0) / 100
         const operacionalRate = (outsourcingConfig.custosOperacionais || 0) / 100
-        const impostoRate = regimeAtivo
-            ? (regimeAtivo.type === 'iva'
-                ? regimeAtivo.ivaTotal
-                : regimeAtivo.type === 'simples'
-                    ? regimeAtivo.anexoI
-                    : (regimeAtivo.icms || 0) + (regimeAtivo.pis || 0) + (regimeAtivo.cofins || 0) + 1.2) / 100
-            : 0
+        // Locação de bens móveis: sem ICMS e sem ISS; IRPJ/CSLL na base presumida.
+        const impostoRate = aliquotaLocacaoPercent / 100
         const divisor = 1 - margemRate - comissaoRate - operacionalRate - impostoRate
         const mensalizar = (prazo: number) => {
             if (custoAquisicao <= 0 || prazo <= 0) return 0
@@ -239,7 +247,7 @@ export function PrinterCalculatorModule({ onBack, onNavigateToProposals, printer
             regimeTributario: regimeAtivo?.name || outsourcingConfig.taxRegimeId || 'Não configurado',
             regimeTributarioId: regimeAtivo?.id || outsourcingConfig.taxRegimeId || null,
             icmsCompra: 0,
-            icmsVenda: regimeAtivo?.type === 'presumido' || regimeAtivo?.type === 'real' ? regimeAtivo.icms || 0 : 0,
+            icmsVenda: 0,
             ipiCompra: 0,
             pisCofinsSaida: regimeAtivo?.type === 'presumido' || regimeAtivo?.type === 'real' ? (regimeAtivo.pis || 0) + (regimeAtivo.cofins || 0) : 0,
             comissaoVenda: outsourcingConfig.comissaoVenda || 0,
@@ -441,7 +449,7 @@ export function PrinterCalculatorModule({ onBack, onNavigateToProposals, printer
         const custoPaginaSuprimentos = isColorida
             ? Number(impressora.precificacao.custoPaginaColor || 0)
             : Number(impressora.precificacao.custoPaginaMono || 0)
-        const custoVariavelMensal = custoPaginaSuprimentos * volumeImpressora
+        const custoVariavelMensal = precoPaginaComMarkup(custoPaginaSuprimentos) * volumeImpressora
         const custoMensal = periodoSelecionado.valorMensal + custoVariavelMensal
         const custoPorPagina = volumeImpressora > 0 ? (custoMensal / volumeImpressora) : 0
         const custoAnual = custoMensal * prazoImpressora
@@ -490,7 +498,7 @@ export function PrinterCalculatorModule({ onBack, onNavigateToProposals, printer
                         const custoPaginaSuprimentos = isColorida
                             ? Number(impressora.precificacao.custoPaginaColor || 0)
                             : Number(impressora.precificacao.custoPaginaMono || 0)
-                        const custoVariavelMensal = custoPaginaSuprimentos * updated.volumeMensal
+                        const custoVariavelMensal = precoPaginaComMarkup(custoPaginaSuprimentos) * updated.volumeMensal
                         updated.valorMensalLocacao = periodo.valorMensal
                         updated.custoMensal = periodo.valorMensal + custoVariavelMensal
                         updated.custoPorPagina = updated.volumeMensal > 0 ? (updated.custoMensal / updated.volumeMensal) : 0
@@ -509,7 +517,7 @@ export function PrinterCalculatorModule({ onBack, onNavigateToProposals, printer
                                 : Number(impressora.precificacao.custoPaginaMono || 0))
                             : 0
 
-                        const custoVariavelMensal = custoPaginaSuprimentos * updated.volumeMensal
+                        const custoVariavelMensal = precoPaginaComMarkup(custoPaginaSuprimentos) * updated.volumeMensal
                         updated.custoMensal = p.valorMensalLocacao + custoVariavelMensal
                         updated.custoPorPagina = updated.volumeMensal > 0 ? (updated.custoMensal / updated.volumeMensal) : 0
                         updated.custoAnual = updated.custoMensal * updated.prazoContrato

@@ -603,10 +603,10 @@ export function NOCPricingSystem({ onBack, proposalClientData, onNavigateToQuote
                 <span className="text-[11px] uppercase font-bold tracking-wider text-cyan-400">Motor Especializado</span>
                 <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-cyan-950/80 text-cyan-300 border border-cyan-500/30 font-semibold">{serviceLabel}</span>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight mt-0.5">
+              <h1 className="text-2xl sm:text-3xl font-black text-[var(--crm-ink)] tracking-tight mt-0.5">
                 Sistema de Precificação {serviceLabel}
               </h1>
-              <p className="text-xs sm:text-sm text-cyan-200/80 font-medium max-w-2xl mt-0.5">
+              <p className="text-xs sm:text-sm text-[var(--crm-muted)] font-medium max-w-2xl mt-0.5">
                 {SERVICE_DESCRIPTIONS[serviceMode]}
               </p>
             </div>
@@ -652,7 +652,7 @@ export function NOCPricingSystem({ onBack, proposalClientData, onNavigateToQuote
             <Button
               size="sm"
               onClick={handleGenerateBudget}
-              className="gap-1.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-500/20"
+              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-500/20"
             >
               Gerar Orçamento
             </Button>

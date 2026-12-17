@@ -116,7 +116,9 @@ export class NOCDataManager {
         inflationRate: 0,
         dollarRate: 0,
         profitMargin: 20,
-        riskMargin: 10
+        riskMargin: 10,
+        laborChargesPercent: 70,
+        useMarketFloor: true
       }
     };
   }

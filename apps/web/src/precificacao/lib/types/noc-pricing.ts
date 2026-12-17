@@ -253,6 +253,10 @@ export interface NOCPricingData {
     dollarRate: number;
     profitMargin: number;
     riskMargin: number;
+    /** Encargos trabalhistas CLT sobre o salário (%). Padrão 70. */
+    laborChargesPercent?: number;
+    /** Usa a referência de mercado como piso do preço final. Padrão true. */
+    useMarketFloor?: boolean;
   };
   
   // Cálculos
