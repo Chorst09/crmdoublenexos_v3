@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -359,6 +359,15 @@ export function BudgetTabModule({
     onUpdate,
     applyPricingModelToBudget
   ]);
+
+  // No assistente, ao chegar nesta etapa sem orçamento calculado, calcula sozinho.
+  const autoCalculatedRef = useRef(false);
+  useEffect(() => {
+    if (autoCalculatedRef.current) return;
+    if ((localData.totalPrice || 0) > 0 || !teamData.length) return;
+    autoCalculatedRef.current = true;
+    recalculateBudget();
+  }, [localData.totalPrice, teamData.length, recalculateBudget]);
 
   // Handle margin configuration changes
   const handleMarginChange = useCallback((field: keyof MarginConfiguration, value: any) => {
