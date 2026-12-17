@@ -14,10 +14,7 @@ module.exports = {
     out_file: '/root/.pm2/logs/nexoscrm-api-out.log',
     log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
     merge_logs: true,
-    autorestart: true,
-    watch: false,
-    max_restarts: 10,
-    min_uptime: '10s',
-    listen_timeout: 10000
+    autorestart: false,
+    watch: false
   }]
 };
