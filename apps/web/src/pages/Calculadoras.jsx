@@ -37,7 +37,6 @@ const NOCPricingSystem = lazy(() => import('../precificacao/components/noc-prici
 const ServiceDeskPricingSystem = lazy(() => import('../precificacao/components/service-desk-pricing/ServiceDeskPricingSystem').then((m) => ({ default: m.ServiceDeskPricingSystem })));
 const PrinterModuleWrapper = lazy(() => import('../precificacao/components/printer-outsourcing').then((m) => ({ default: m.PrinterModuleWrapper })));
 const ManagedSecurityQuickEstimate = lazy(() => import('../precificacao/components/quick-estimate').then((m) => ({ default: m.ManagedSecurityQuickEstimate })));
-const ServiceDeskQuickEstimate = lazy(() => import('../precificacao/components/quick-estimate').then((m) => ({ default: m.ServiceDeskQuickEstimate })));
 const PrintQuickEstimate = lazy(() => import('../precificacao/components/quick-estimate').then((m) => ({ default: m.PrintQuickEstimate })));
 
 const CALCULATOR_SETTINGS_STORAGE_KEY = 'crm-calculadoras-settings-v1';
@@ -5642,10 +5641,9 @@ export default function Calculadoras({
               Carregando calculadora...
             </div>
           )}>
-            {externalCalc ? (
+            {externalCalc && externalCalc !== 'service-desk' ? (
               <div className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6">
                 {externalCalc === 'noc-soc-siem' ? <ManagedSecurityQuickEstimate /> : null}
-                {externalCalc === 'service-desk' ? <ServiceDeskQuickEstimate /> : null}
                 {externalCalc === 'outsourcing-impressao' ? <PrintQuickEstimate /> : null}
                 <p className="mt-6 text-[11px] font-semibold uppercase tracking-wider text-[var(--crm-muted)]">Fluxo detalhado da proposta</p>
               </div>

@@ -1,22 +1,16 @@
 // @ts-nocheck
 
 import React, { useState, useCallback, useMemo, useEffect, useRef, Suspense } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Loader2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Loader2, Pencil, X } from 'lucide-react';
+import { ServiceDeskQuickEstimate } from '@/components/quick-estimate/ServiceDeskQuickEstimate';
 import { ServiceDeskData, TabValidationStatus } from '@/lib/types/service-desk-pricing';
 import { ServiceDeskDataManager } from '@/lib/services/service-desk-data-manager';
 import { ServiceDeskValidationEngine } from '@/lib/services/service-desk-validation-engine';
 
 // Navigation Components
-import { TabNavigation } from './navigation/TabNavigation';
 import { ValidationTransition } from './navigation/ValidationTransition';
-import { ProgressIndicator } from './navigation/ProgressIndicator';
-import { NavigationControls } from './navigation/NavigationControls';
-import { Breadcrumbs, createServiceDeskBreadcrumbs } from './navigation/Breadcrumbs';
 import { useServiceDeskNavigation } from '@/hooks/use-service-desk-navigation';
 
 // Performance optimizations
@@ -180,6 +174,16 @@ const TAB_CONFIG = [
   },
 ];
 
+/** Etapas da precificação (tudo depois de "Dados", que tem tela própria). */
+const PRICING_TABS = TAB_CONFIG.filter((tab) => tab.id !== 'data');
+
+const SERVICE_DESK_STAGE_KEY = 'sd-pricing-stage';
+
+function readStoredStage(): 'project' | 'pricing' {
+  if (typeof window === 'undefined') return 'project';
+  return window.localStorage.getItem(SERVICE_DESK_STAGE_KEY) === 'pricing' ? 'pricing' : 'project';
+}
+
 export function ServiceDeskPricingSystem({
   initialData,
   onDataChange,
@@ -194,6 +198,11 @@ export function ServiceDeskPricingSystem({
   const [validationStatus, setValidationStatus] = useState<Record<string, TabValidationStatus>>({});
   const [revealedValidationTabs, setRevealedValidationTabs] = useState<Set<string>>(() => new Set());
   const [isLoading, setIsLoading] = useState(false);
+  const [stage, setStageState] = useState<'project' | 'pricing'>(readStoredStage);
+  const setStage = useCallback((next: 'project' | 'pricing') => {
+    setStageState(next);
+    try { window.localStorage.setItem(SERVICE_DESK_STAGE_KEY, next); } catch { /* ignore */ }
+  }, []);
   const isComponentMountedRef = useRef(false);
   const dataRef = useRef<ServiceDeskData>(data);
   const loadingOperationsRef = useRef(0);
@@ -341,7 +350,6 @@ export function ServiceDeskPricingSystem({
     return { totalPrice, totalCosts, marginPct, headcount, coverage, tma, monthlyCalls };
   }, [data]);
 
-  const nextRecommendation = navigation.navigationCapabilities.recommendations?.[0];
 
   const displayedValidationStatus = useMemo(() => {
     return Object.entries(validationStatus).reduce<Record<string, TabValidationStatus>>((acc, [tabId, status]) => {
@@ -381,33 +389,6 @@ export function ServiceDeskPricingSystem({
     revealTabValidation(navigation.navigationState.activeTab);
     return navigation.navigateNext();
   }, [navigation, revealTabValidation]);
-
-  const MiniResult = useCallback(({ tabId }: { tabId: string }) => {
-    const tabValidation = displayedValidationStatus[tabId];
-    const completion = tabValidation?.completionPercentage ?? 0;
-    return (
-      <div className="mb-3 w-full rounded-lg border border-border/60 bg-background/80 backdrop-blur-sm px-3 py-2 flex flex-wrap gap-3 items-center text-xs sm:text-sm">
-        <span className="font-semibold text-foreground/90">Resumo rápido</span>
-        <span className="pill-soft px-2 py-0.5 rounded-full border text-[11px]">
-          Preço: {formatCurrency(summary.totalPrice)}
-        </span>
-        <span className={`px-2 py-0.5 rounded-full text-[11px] border ${summary.marginPct >= (data?.budget?.margin?.targetMargin || 0) ? 'pill-soft-success' : 'pill-soft-warning'}`}>
-          Margem: {summary.marginPct.toFixed(1)}%
-        </span>
-        <span className="pill-soft px-2 py-0.5 rounded-full border text-[11px]">
-          Equipe: {summary.headcount || 0} pessoas
-        </span>
-        {summary.monthlyCalls && (
-          <span className="pill-soft px-2 py-0.5 rounded-full border text-[11px]">
-            {formatNumber(summary.monthlyCalls)} chamados/mês
-          </span>
-        )}
-        <span className="ml-auto flex items-center gap-1 text-muted-foreground text-[11px]">
-          Progresso da aba: {Math.round(completion)}%
-        </span>
-      </div>
-    );
-  }, [summary, displayedValidationStatus, formatCurrency, formatNumber, data?.budget?.margin?.targetMargin]);
 
   // Initialize data manager and load data
   useEffect(() => {
@@ -730,314 +711,338 @@ export function ServiceDeskPricingSystem({
   ]);
 
   // Create breadcrumb items
-  const breadcrumbItems = useMemo(() => {
-    const currentTabConfig = TAB_CONFIG.find(tab => tab.id === navigation.navigationState.activeTab);
-    return createServiceDeskBreadcrumbs(
-      navigation.navigationState.activeTab,
-      currentTabConfig?.label || 'Desconhecido',
-      () => {
-        // Navigate to home - could be implemented
-        console.log('Navigate to home');
-      },
-      () => {
-        // Navigate to service desk overview
-        navigation.navigateToTab('data');
-      },
-      data.project?.name // Add project name to breadcrumbs
+
+  // ------------------------------------------------------------------
+  // Etapa 1: dados do projeto (tela própria). Etapa 2: precificação.
+  // ------------------------------------------------------------------
+  const activeTabId = navigation.navigationState.activeTab;
+  const pricingIndex = PRICING_TABS.findIndex((tab) => tab.id === activeTabId);
+  const currentPricingTab = PRICING_TABS[pricingIndex] || PRICING_TABS[0];
+  const dataValidation = validationStatus['data'];
+  const dataErrors = revealedValidationTabs.has('data') ? (dataValidation?.errors || []) : [];
+
+  const stepperRef = useRef<HTMLDivElement | null>(null);
+  const scrollToStepper = () => {
+    if (typeof window === 'undefined') return;
+    window.requestAnimationFrame(() => stepperRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
+  };
+
+  const goToPricing = useCallback(() => {
+    revealTabValidation('data');
+    const latestValidation = validationEngine.validateTabData('data', dataRef.current.project);
+    setValidationStatus((prev) => ({ ...prev, data: latestValidation }));
+    if (latestValidation.errors.length > 0) {
+      showNotification('error', 'Complete os dados obrigatórios do projeto antes de avançar.');
+      return;
+    }
+    setStage('pricing');
+    const target = PRICING_TABS.some((tab) => tab.id === activeTabId) ? activeTabId : PRICING_TABS[0].id;
+    handleTabChange(target);
+    if (typeof window !== 'undefined') window.scrollTo?.({ top: 0 });
+  }, [activeTabId, handleTabChange, revealTabValidation, setStage, showNotification, validationEngine]);
+
+  const backToProject = useCallback(() => {
+    setStage('project');
+  }, [setStage]);
+
+  const goPreviousPricingTab = useCallback(() => {
+    revealTabValidation(activeTabId);
+    if (pricingIndex <= 0) {
+      backToProject();
+      return;
+    }
+    handleTabChange(PRICING_TABS[pricingIndex - 1].id);
+    scrollToStepper();
+  }, [activeTabId, backToProject, handleTabChange, pricingIndex, revealTabValidation]);
+
+  const goNextPricingTab = useCallback(() => {
+    if (pricingIndex < PRICING_TABS.length - 1) {
+      revealTabValidation(activeTabId);
+      handleTabChange(PRICING_TABS[pricingIndex + 1].id);
+      scrollToStepper();
+    }
+  }, [activeTabId, handleTabChange, pricingIndex, revealTabValidation]);
+
+  // Ao entrar na precificação com a aba "Dados" ativa (estado antigo salvo), vai para Equipe.
+  useEffect(() => {
+    if (stage === 'pricing' && activeTabId === 'data') {
+      handleTabChange(PRICING_TABS[0].id);
+    }
+  }, [stage, activeTabId, handleTabChange]);
+
+  const renderTabComponent = (tab: typeof TAB_CONFIG[number]) => {
+    const TabComponent = tab.component;
+    const tabData = dataManager.getTabData(data, tab.id);
+    const additionalProps: any = {};
+
+    if (tab.id === 'data') {
+      additionalProps.onDimensionTeam = handleDimensionTeamFromData;
+    }
+    if (tab.id === 'team') {
+      additionalProps.fullData = data;
+      additionalProps.onUpdateSchedule = (schedules: any[]) => {
+        handleDataUpdate('scale', schedules);
+      };
+    }
+    if (tab.id === 'scale') {
+      additionalProps.teamMembers = data.team?.flatMap(member => {
+        const entries = [];
+        for (let i = 0; i < member.quantity; i++) {
+          entries.push({
+            id: `${member.id}-${i}`,
+            name: `Pessoa ${i + 1}`,
+            role: member.jobPositionId
+          });
+        }
+        return entries;
+      }) || [];
+    }
+    if (tab.id === 'result' || tab.id === 'forecast' || tab.id === 'final-analysis') {
+      additionalProps.fullData = data;
+    }
+    if (tab.id === 'budget') {
+      additionalProps.teamData = data.team || [];
+      additionalProps.scheduleData = data.schedules || [];
+      additionalProps.taxData = data.taxes || {};
+      additionalProps.otherCostsData = data.otherCosts || [];
+      additionalProps.projectData = data.project || {};
+    }
+    if (tab.id === 'other-costs') {
+      additionalProps.contractPeriodMonths = data.project?.contractPeriod?.durationMonths || 12;
+    }
+
+    return (
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center p-8 text-muted-foreground">
+            <Loader2 className="h-6 w-6 animate-spin" />
+            <span className="ml-2">Carregando etapa...</span>
+          </div>
+        }
+      >
+        <TabComponent
+          data={tabData}
+          onUpdate={(nextTabData: any) => handleDataUpdate(tab.id, nextTabData)}
+          onAutoSave={(nextTabData: any) => handleAutoSave(tab.id, nextTabData)}
+          validation={displayedValidationStatus[tab.id] || { isValid: true, errors: [], warnings: [], completionPercentage: 100, tabId: tab.id }}
+          isLoading={isLoading}
+          {...additionalProps}
+        />
+      </Suspense>
     );
-  }, [navigation, data.project?.name]);
+  };
 
-  return (
-    <div className="service-desk-theme w-full max-w-7xl mx-auto p-6 space-y-6 rounded-2xl">
-      {/* Comando rápido e visão geral */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0c1f30] via-[#0b1723] to-[#071724] border border-cyan-500/25 p-6 shadow-xl shadow-cyan-950/20">
-        <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-cyan-400 via-sky-500 to-teal-400" />
-        <div className="relative flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge className="bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-semibold">Service Desk Avançado</Badge>
-              {displayedHasErrors && (
-                <Badge variant="destructive" className="pill-soft-danger text-xs">Correções pendentes</Badge>
-              )}
-              {displayedHasWarnings && !displayedHasErrors && (
-                <Badge className="bg-amber-500/15 text-amber-300 border border-amber-500/30 text-xs">Há avisos</Badge>
-              )}
-            </div>
-            <div className="space-y-1">
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground">Fluxo de Precificação</h2>
-              <p className="text-sm text-muted-foreground max-w-2xl">
-                Revise os dados essenciais, navegue por abas em ordem lógica e acompanhe KPIs-chave em tempo real.
-              </p>
-            </div>
-            {nextRecommendation && (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge className="bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 text-xs">Próxima etapa sugerida</Badge>
-                <span className="text-foreground font-medium">{nextRecommendation.tabName}</span>
-                <span className="text-xs text-muted-foreground">— {nextRecommendation.reason}</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => handleTabChange(nextRecommendation.tabId)}
-                  className="ml-1 text-cyan-400 hover:text-cyan-300"
+  const stepStatus = (tabId: string) => {
+    const status = displayedValidationStatus[tabId];
+    // Só marca como concluída a etapa que o usuário já visitou.
+    if (!status || !revealedValidationTabs.has(tabId)) return 'pending';
+    if (status.errors.length > 0) return 'error';
+    if ((status.completionPercentage ?? 0) >= 100 && status.warnings.length === 0) return 'done';
+    if (status.warnings.length > 0) return 'warning';
+    return (status.completionPercentage ?? 0) > 0 ? 'progress' : 'pending';
+  };
+
+  const projectName = data.project?.name || 'Novo projeto de Service Desk';
+  const clientName = data.project?.client?.name || '';
+  const contractMonths = data.project?.contractPeriod?.durationMonths || 0;
+
+  const StageHeader = (
+    <div className="rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 shadow-sm">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--crm-muted)]">Service Desk</p>
+          <h2 className="mt-0.5 truncate text-xl font-bold text-[var(--crm-ink)]">{projectName}</h2>
+          {clientName ? <p className="text-sm text-[var(--crm-muted)]">{clientName}</p> : null}
+        </div>
+        <ol className="flex items-center gap-2 text-sm" aria-label="Etapas">
+          {[
+            { key: 'project', label: 'Dados do projeto' },
+            { key: 'pricing', label: 'Precificação' }
+          ].map((step, index) => {
+            const isActive = stage === step.key;
+            const isDone = step.key === 'project' && stage === 'pricing';
+            return (
+              <li key={step.key} className="flex items-center gap-2">
+                {index > 0 ? <span className="h-px w-8 bg-[var(--crm-border)]" aria-hidden /> : null}
+                <button
+                  type="button"
+                  onClick={() => (step.key === 'project' ? backToProject() : goToPricing())}
+                  className={`flex items-center gap-2 rounded-full border px-3 py-1.5 font-medium transition-colors ${
+                    isActive
+                      ? 'border-[var(--crm-accent)] bg-[var(--crm-accent-soft)] text-[var(--crm-ink)]'
+                      : 'border-[var(--crm-border)] text-[var(--crm-muted)] hover:text-[var(--crm-ink)]'
+                  }`}
+                  aria-current={isActive ? 'step' : undefined}
                 >
-                  Ir agora
-                </Button>
-              </div>
-            )}
-          </div>
+                  <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
+                    isDone ? 'bg-emerald-600 text-white' : isActive ? 'bg-[var(--crm-accent)] text-white' : 'bg-[var(--crm-surface-2)] text-[var(--crm-muted)]'
+                  }`}>
+                    {isDone ? <Check className="h-3 w-3" /> : index + 1}
+                  </span>
+                  {step.label}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </div>
+  );
 
-          <div className="flex flex-wrap justify-end gap-2">
-            {onBack && (
-              <Button variant="outline" size="sm" onClick={onBack}>
-                ← Voltar
-              </Button>
-            )}
-          </div>
+  if (stage === 'project') {
+    return (
+      <div className="service-desk-theme mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
+        {StageHeader}
+        <div>
+          <h3 className="text-lg font-semibold text-[var(--crm-ink)]">Etapa 1 · Dados do projeto</h3>
+          <p className="text-sm text-[var(--crm-muted)]">
+            Informe projeto, cliente, volume de chamados, cobertura e período do contrato. A precificação abre depois que você avançar.
+          </p>
         </div>
 
-        <div className="relative mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        {renderTabComponent(TAB_CONFIG[0])}
+
+        <div className="sticky bottom-0 z-10 -mx-1 rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)]/95 p-4 shadow-lg backdrop-blur">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-sm">
+              {dataErrors.length > 0 ? (
+                <p className="text-red-600 dark:text-red-400">
+                  Falta preencher: {dataErrors.map((error) => error.message).join(' · ')}
+                </p>
+              ) : (
+                <p className="text-[var(--crm-muted)]">Revise os dados e avance para montar equipe, custos e preço.</p>
+              )}
+            </div>
+            <Button onClick={goToPricing} className="gap-2 bg-[var(--crm-accent)] text-white hover:opacity-90">
+              Avançar para a precificação
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="service-desk-theme mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
+      {StageHeader}
+
+      {/* Resumo do projeto + indicadores */}
+      <div className="rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2 text-xs">
+            {[
+              summary.monthlyCalls ? `${formatNumber(summary.monthlyCalls)} chamados/mês` : null,
+              summary.coverage && summary.coverage !== '—' ? `Cobertura ${summary.coverage}` : null,
+              summary.tma ? `TMA ${summary.tma} min` : null,
+              contractMonths ? `Contrato de ${contractMonths} meses` : null
+            ].filter(Boolean).map((chip) => (
+              <span key={chip as string} className="rounded-md border border-[var(--crm-border)] bg-[var(--crm-surface-2)] px-2 py-1 font-medium text-[var(--crm-muted)]">
+                {chip}
+              </span>
+            ))}
+          </div>
+          <Button variant="outline" size="sm" onClick={backToProject} className="gap-1.5">
+            <Pencil className="h-3.5 w-3.5" />
+            Editar dados do projeto
+          </Button>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
-            {
-              label: 'Preço sugerido',
-              value: formatCurrency(summary.totalPrice),
-              hint: summary.totalPrice > 0 ? 'Inclui impostos e margem' : 'Defina dados para calcular',
-              tone: 'primary'
-            },
-            {
-              label: 'Custos/mês',
-              value: formatCurrency(summary.totalCosts),
-              hint: 'Equipe + impostos + outros custos',
-              tone: 'muted'
-            },
-            {
-              label: 'Margem estimada',
-              value: `${summary.marginPct.toFixed(1)}%`,
-              hint: `Alvo: ${data?.budget?.margin?.targetMargin || 0}%`,
-              tone: summary.marginPct >= (data?.budget?.margin?.targetMargin || 0) ? 'success' : 'warning'
-            },
-            {
-              label: 'Equipe dimensionada',
-              value: `${summary.headcount} pessoas`,
-              hint: `${data.team?.length || 0} cargos configurados`,
-              tone: 'success'
-            },
-            {
-              label: 'Volume / Cobertura',
-              value: summary.monthlyCalls ? `${formatNumber(summary.monthlyCalls)} chamados` : 'Configurar',
-              hint: summary.coverage ? `Cobertura ${summary.coverage}${summary.tma ? ` · TMA ${summary.tma} min` : ''}` : 'Defina em Dados',
-              tone: 'muted'
-            }
-          ].map((metric, index) => (
-            <div
-              key={metric.label + index}
-              className="rounded-xl border border-cyan-500/20 bg-[#07131e]/90 p-4 shadow-sm hover:border-cyan-500/40 transition-all"
-            >
-              <p className="text-[11px] uppercase tracking-[0.05em] text-muted-foreground font-semibold">{metric.label}</p>
-              <div className={`text-xl font-black font-mono mt-1 ${
-                metric.tone === 'success' ? 'text-emerald-400' :
-                metric.tone === 'warning' ? 'text-amber-400' :
-                metric.tone === 'primary' ? 'text-cyan-400' : 'text-foreground'
-              }`}>
-                {metric.value}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">{metric.hint}</p>
+            { label: 'Preço mensal', value: formatCurrency(summary.totalPrice), hint: summary.totalPrice > 0 ? 'com impostos e margem' : 'calculado no Orçamento' },
+            { label: 'Custo mensal', value: formatCurrency(summary.totalCosts), hint: 'equipe, impostos e outros custos' },
+            { label: 'Margem', value: `${summary.marginPct.toFixed(1)}%`, hint: `alvo ${data?.budget?.margin?.targetMargin || 0}%` },
+            { label: 'Equipe', value: `${summary.headcount} pessoas`, hint: `${data.team?.length || 0} cargos` }
+          ].map((metric) => (
+            <div key={metric.label} className="rounded-xl border border-[var(--crm-border)] bg-[var(--crm-surface-2)] p-3">
+              <p className="text-[11px] font-medium text-[var(--crm-muted)]">{metric.label}</p>
+              <p className="mt-0.5 text-lg font-semibold tabular-nums text-[var(--crm-ink)]">{metric.value}</p>
+              <p className="text-[11px] text-[var(--crm-muted)]">{metric.hint}</p>
             </div>
           ))}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Progress Indicator */}
-        <div className="lg:col-span-2">
-          <ProgressIndicator
-            tabs={TAB_CONFIG}
-            validationStatus={displayedValidationStatus}
-            activeTab={navigation.navigationState.activeTab}
-            showDetails={true}
-            showMilestones={true}
-            showNavigationShortcuts={true}
-            onNavigateToTab={handleTabChange}
-            onNavigateToFirstError={navigation.navigateToFirstError}
-            onNavigateToFirstIncomplete={navigation.navigateToFirstIncomplete}
-          />
+      {/* Etapas da precificação */}
+      <div ref={stepperRef} className="scroll-mt-4 rounded-2xl border border-[var(--crm-border)] bg-[var(--crm-surface)] p-5 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-lg font-semibold text-[var(--crm-ink)]">
+            Etapa 2 · Precificação <span className="font-normal text-[var(--crm-muted)]">— {currentPricingTab.label}</span>
+          </h3>
+          <span className="text-xs text-[var(--crm-muted)]">Passo {pricingIndex + 1 || 1} de {PRICING_TABS.length}</span>
+        </div>
+        <nav aria-label="Etapas da precificação">
+          <ol className="flex flex-wrap gap-1.5">
+            {PRICING_TABS.map((tab, index) => {
+              const isActive = tab.id === currentPricingTab.id;
+              const status = stepStatus(tab.id);
+              return (
+                <li key={tab.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      revealTabValidation(activeTabId);
+                      handleTabChange(tab.id);
+                    }}
+                    title={tab.description}
+                    aria-current={isActive ? 'step' : undefined}
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'border-[var(--crm-accent)] bg-[var(--crm-accent-soft)] text-[var(--crm-ink)]'
+                        : 'border-[var(--crm-border)] text-[var(--crm-muted)] hover:text-[var(--crm-ink)]'
+                    }`}
+                  >
+                    <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
+                      status === 'done' ? 'bg-emerald-600 text-white'
+                        : status === 'error' ? 'bg-red-600 text-white'
+                        : status === 'warning' ? 'bg-amber-500 text-white'
+                        : isActive ? 'bg-[var(--crm-accent)] text-white'
+                        : 'bg-[var(--crm-surface-2)] text-[var(--crm-muted)]'
+                    }`}>
+                      {status === 'done' ? <Check className="h-3 w-3" /> : status === 'error' ? '!' : index + 1}
+                    </span>
+                    {tab.shortLabel}
+                    {(tab as any).isOptional ? <span className="text-[10px] text-[var(--crm-muted)]">(opcional)</span> : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+        <p className="mt-3 text-sm text-[var(--crm-muted)]">{currentPricingTab.description}</p>
+
+        {displayedValidationStatus[currentPricingTab.id]?.errors?.length ? (
+          <Alert variant="destructive" className="mt-4">
+            <AlertDescription>
+              {displayedValidationStatus[currentPricingTab.id].errors.map((error) => error.message).join(' · ')}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        <div className="mt-6">
+          {renderTabComponent(currentPricingTab)}
         </div>
 
-        {/* Navigation Controls */}
-        <div className="lg:col-span-1">
-          <NavigationControls
-            currentTab={navigation.navigationState.activeTab}
-            currentTabLabel={TAB_CONFIG.find(t => t.id === navigation.navigationState.activeTab)?.label || 'Desconhecido'}
-            totalTabs={TAB_CONFIG.length}
-            currentTabIndex={TAB_CONFIG.findIndex(t => t.id === navigation.navigationState.activeTab)}
-            validationStatus={displayedValidationStatus}
-            canNavigateNext={navigation.navigationCapabilities.canGoNext}
-            canNavigatePrevious={navigation.navigationCapabilities.canGoPrevious}
-            onNavigateNext={handleNavigateNext}
-            onNavigatePrevious={navigation.navigatePrevious}
-            onNavigateToFirstError={navigation.navigateToFirstError}
-            onNavigateToFirstIncomplete={navigation.navigateToFirstIncomplete}
-            onNavigateToTab={handleTabChange}
-            navigationRecommendations={navigation.navigationCapabilities.recommendations}
-          />
+        <div className="mt-6 flex items-center justify-between border-t border-[var(--crm-border)] pt-4">
+          <Button variant="outline" onClick={goPreviousPricingTab} className="gap-1.5">
+            <ChevronLeft className="h-4 w-4" />
+            {pricingIndex <= 0 ? 'Dados do projeto' : PRICING_TABS[pricingIndex - 1].shortLabel}
+          </Button>
+          {pricingIndex < PRICING_TABS.length - 1 ? (
+            <Button onClick={goNextPricingTab} className="gap-1.5 bg-[var(--crm-accent)] text-white hover:opacity-90">
+              {PRICING_TABS[pricingIndex + 1].shortLabel}
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          ) : (
+            <span className="text-sm text-[var(--crm-muted)]">Última etapa</span>
+          )}
         </div>
       </div>
 
-      <Card className="card-surface">
-        <CardHeader>
-          <CardTitle className="flex items-center justify-between">
-            <div className="space-y-2">
-              <div className="flex items-center space-x-2">
-                <span>Sistema de Precificação Service Desk</span>
-              </div>
-              {/* Breadcrumbs */}
-              <Breadcrumbs
-                items={breadcrumbItems}
-                showIcons={true}
-                className="text-sm"
-              />
-            </div>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          {/* Enhanced Tab Navigation */}
-            <TabNavigation
-              tabs={TAB_CONFIG}
-              activeTab={navigation.navigationState.activeTab}
-              validationStatus={displayedValidationStatus}
-              onTabChange={handleTabChange}
-              onNavigateNext={handleNavigateNext}
-              onNavigatePrevious={navigation.navigatePrevious}
-              onNavigateToFirstError={navigation.navigateToFirstError}
-              onNavigateToFirstIncomplete={navigation.navigateToFirstIncomplete}
-              showProgress={false} // Already shown in ProgressIndicator
-              showBreadcrumbs={false} // Already shown above
-              showQuickActions={true}
-              showTabPreview={true}
-            />
-
-          {/* Show validation alerts */}
-          {displayedHasErrors && (
-            <Alert variant="destructive" className="mb-4">
-              <AlertDescription className="flex items-center justify-between">
-                <span>
-                  Existem erros que precisam ser corrigidos em algumas abas.
-                </span>
-                <button
-                  onClick={navigation.navigateToFirstError}
-                  className="text-sm underline hover:no-underline"
-                >
-                  Ir para primeiro erro
-                </button>
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {displayedHasWarnings && !displayedHasErrors && (
-            <Alert className="mb-4">
-              <AlertDescription>
-                Existem avisos em algumas abas. Verifique os indicadores para mais detalhes.
-              </AlertDescription>
-            </Alert>
-          )}
-
-          <Tabs value={navigation.navigationState.activeTab} onValueChange={handleTabChange} className="w-full">
-            {/* Hidden TabsList - navigation is handled by TabNavigation component */}
-            <TabsList className="hidden">
-              {TAB_CONFIG.map((tab) => (
-                <TabsTrigger key={tab.id} value={tab.id}>
-                  {tab.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-
-            {TAB_CONFIG.map((tab) => {
-              const TabComponent = tab.component;
-              const tabData = dataManager.getTabData(data, tab.id);
-
-              // Prepare additional props for specific tabs
-              const additionalProps: any = {};
-
-              if (tab.id === 'data') {
-                additionalProps.onDimensionTeam = handleDimensionTeamFromData;
-              }
-
-              if (tab.id === 'team') {
-                // Pass full data to team tab for dimensioning
-                additionalProps.fullData = data;
-                // Pass callback to update schedules
-                additionalProps.onUpdateSchedule = (schedules: any[]) => {
-                  handleDataUpdate('scale', schedules);
-                };
-              }
-
-              if (tab.id === 'scale') {
-                // Pass team members to scale tab - convert new format to expected format
-                additionalProps.teamMembers = data.team?.flatMap(member => {
-                  // Create individual entries for each person in the position
-                  const entries = [];
-                  for (let i = 0; i < member.quantity; i++) {
-                    entries.push({
-                      id: `${member.id}-${i}`,
-                      name: `Pessoa ${i + 1}`, // Generic name for now
-                      role: member.jobPositionId // Use position ID as role
-                    });
-                  }
-                  return entries;
-                }) || [];
-              }
-
-              if (tab.id === 'result') {
-                // Pass full data to result tab for calculations and export
-                additionalProps.fullData = data;
-              }
-
-              if (tab.id === 'budget') {
-                additionalProps.teamData = data.team || [];
-                additionalProps.scheduleData = data.schedules || [];
-                additionalProps.taxData = data.taxes || {};
-                additionalProps.otherCostsData = data.otherCosts || [];
-                additionalProps.projectData = data.project || {};
-              }
-
-              if (tab.id === 'other-costs') {
-                additionalProps.contractPeriodMonths = data.project?.contractPeriod?.durationMonths || 12;
-              }
-
-              if (tab.id === 'forecast') {
-                additionalProps.fullData = data;
-              }
-
-              if (tab.id === 'final-analysis') {
-                // FinalAnalysisTabModule needs full ServiceDeskData for dashboard generation
-                additionalProps.fullData = data;
-              }
-
-              return (
-                <TabsContent key={tab.id} value={tab.id} className="mt-6" data-tour={`${tab.id}-tab`}>
-                  <MiniResult tabId={tab.id} />
-                  <Suspense
-                    fallback={
-                      <div className="flex items-center justify-center p-8">
-                        <Loader2 className="h-8 w-8 animate-spin" />
-                        <span className="ml-2">Carregando módulo...</span>
-                      </div>
-                    }
-                  >
-                    <TabComponent
-                      data={tabData}
-                      onUpdate={(tabData: any) => handleDataUpdate(tab.id, tabData)}
-                      onAutoSave={(tabData: any) => handleAutoSave(tab.id, tabData)}
-                      validation={displayedValidationStatus[tab.id] || { isValid: true, errors: [], warnings: [], completionPercentage: 100, tabId: tab.id }}
-                      isLoading={isLoading}
-                      {...additionalProps}
-                    />
-                  </Suspense>
-                </TabsContent>
-              );
-            })}
-          </Tabs>
-        </CardContent>
-      </Card>
+      {/* Conferência com o mercado (opcional, recolhida) */}
+      <Suspense fallback={null}>
+        <ServiceDeskQuickEstimate defaultOpen={false} />
+      </Suspense>
 
       {/* Enhanced Navigation Validation Dialog */}
       {navigation.showValidationDialog && navigation.validationData && (
