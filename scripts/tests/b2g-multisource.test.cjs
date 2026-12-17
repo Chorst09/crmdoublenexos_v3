@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createDocumentResolver, extractDocuments } = require('../../apps/api/lib/editalDocuments.cjs');
 const sourcePath = path.resolve(__dirname, '../../apps/api/api/b2g-search.cjs');
-const ids = ['pncp','comprasnet','dou','curitiba-ecompras','transparencia-curitiba','transparencia-federal','contratacoes-14133','atas-srp','pregoes-siasg','comprasgov-disputas'];
+const ids = ['pncp','comprasnet','dou','curitiba-ecompras','transparencia-curitiba','transparencia-federal','contratacoes-14133','atas-srp','pregoes-siasg','comprasgov-disputas','querido-diario'];
 function searchHarness(fetchImpl = global.fetch, env = {}) {
   const routes = new Map();
   const router = { get: (url, ...handlers) => routes.set(url, handlers.at(-1)) };
@@ -14,7 +14,7 @@ function searchHarness(fetchImpl = global.fetch, env = {}) {
     module: { exports: {} }, process: { env: { JWT_SECRET:'test-only', B2G_SOURCE_TIMEOUT_MS:'1000', ...env } },
     URL, URLSearchParams, AbortSignal, AbortController, global: { fetch: fetchImpl }, setTimeout, clearTimeout, console, itNoticeFilterPromise: import('../../apps/api/lib/itNoticeFilter.mjs') };
   vm.createContext(ctx);
-  const inject = `globalThis.inject = functions => { ${['buscarPNCPAgregado','buscarComprasNet','buscarDOU','buscarCuritibaECompras','buscarTransparenciaCuritiba','buscarPortalTransparenciaFederal','buscarContratacoes14133','buscarAtasSRP','buscarPregoesSIASG','buscarComprasGovDisputas'].map((name,i)=>`${name}=functions[${JSON.stringify(ids[i])}];`).join(' ')} };`;
+  const inject = `globalThis.inject = functions => { ${['buscarPNCPAgregado','buscarComprasNet','buscarDOU','buscarCuritibaECompras','buscarTransparenciaCuritiba','buscarPortalTransparenciaFederal','buscarContratacoes14133','buscarAtasSRP','buscarPregoesSIASG','buscarComprasGovDisputas','buscarQueridoDiario'].map((name,i)=>`${name}=functions[${JSON.stringify(ids[i])}];`).join(' ')} };`;
   vm.runInContext(fs.readFileSync(sourcePath,'utf8') + '\nloadITNoticeFilter=async()=>{itNoticeFilter=await itNoticeFilterPromise;return itNoticeFilter;};\n' + inject, ctx);
   return { ctx, routes };
 }
@@ -23,18 +23,18 @@ async function invoke(handler, query) {
   await handler({query}, { json: data => { body=JSON.parse(JSON.stringify(data));return data; },status: value=>{code=value;return {json:data=>{body=data}};} });
   return {body,code};
 }
-test('all ten enabled sources execute; duplicate notices retain every provenance',async()=>{
+test('all eleven enabled sources execute; duplicate notices retain every provenance',async()=>{
   const {ctx,routes}=searchHarness();const calls=[];
   ctx.inject(Object.fromEntries(ids.map(id=>[id,async()=>{calls.push(id);return {resultados:[{id:'notice-'+id,numeroControlePNCP:'13864377000130-1-001576/2026',fonte:id,titulo:'Mesmo edital de computadores',link:'https://'+id+'.gov.br/edital',documentos:[{url:'https://'+id+'.gov.br/document.pdf'}]}],errors:[]};}])));
   const {body}=await invoke(routes.get('/search'),{fontes:ids.join(',')});
   assert.deepEqual(calls.sort(),[...ids].sort());
-  assert.equal(body.statusFontes.filter(f=>f.implementada).length,10);
+  assert.equal(body.statusFontes.filter(f=>f.implementada).length,11);
   assert.equal(body.statusFontes.length,16);
   assert.deepEqual(body.fontesConsultadas.sort(),[...ids].sort());
   assert.equal(body.data.length,1);
-  assert.equal(body.data[0].origens.length,10);
-  assert.equal(body.data[0].documentos.length,10);
-  assert.equal(Object.keys(body.fontes).length,10);
+  assert.equal(body.data[0].origens.length,11);
+  assert.equal(body.data[0].documentos.length,11);
+  assert.equal(Object.keys(body.fontes).length,11);
 });
 test('single-source selection and paused sources are respected',async()=>{
   const {ctx,routes}=searchHarness();const calls=[];
@@ -47,7 +47,7 @@ test('slow source does not block remaining sources beyond the request budget',as
   ctx.inject(Object.fromEntries(ids.map(id=>[id,id==='pncp'?()=>new Promise(()=>{}):async()=>({resultados:[{id,titulo:'Aquisição de computadores '+id,fonte:id}],errors:[]})])));
   const started=Date.now();const {body}=await invoke(routes.get('/search'),{fontes:ids.join(',')});
   assert.ok(Date.now()-started<1800);
-  assert.equal(body.data.length,9);
+  assert.equal(body.data.length,10);
   assert.equal(body.statusFontes.find(s=>s.id==='pncp').status,'error');
 });
 test('HTML and embedded JSON documents are recovered without depending on JSON key order',()=>{
@@ -73,7 +73,7 @@ test('canonical catalog contains every executable source and unavailable registe
   const { body } = await invoke(routes.get('/fontes'), {});
   assert.deepEqual(body.fontes.filter(s=>s.implementada).map(s => s.id).sort(), [...ids].sort());
   const indisponiveis = body.fontes.filter(s=>!s.implementada);
-  assert.deepEqual(indisponiveis.map(s=>s.id).sort(), ['bll-compras','conlicitacao','licitacoes-e','portal-compras-publicas','querido-diario','tce-pr']);
+  assert.deepEqual(indisponiveis.map(s=>s.id).sort(), ['bll-compras','conlicitacao','licitacoes-e','portal-compras-publicas','tce-pr']);
   assert.ok(indisponiveis.every(s=>s.status==='indisponivel' && s.motivoIndisponibilidade));
 });
 test('search without fontes parameter uses every implemented source',async()=>{
@@ -100,11 +100,12 @@ test('explicit subset filters display but alert verification covers every implem
 test('registered unavailable source requested explicitly is reported, not silently dropped',async()=>{
   const {ctx,routes}=searchHarness();const calls=[];
   ctx.inject(Object.fromEntries(ids.map(id=>[id,async()=>{calls.push(id);return {resultados:[],errors:[]};}])));
-  const {body}=await invoke(routes.get('/search'),{fontes:'pncp,bll,querido-diario'});
+  const {body}=await invoke(routes.get('/search'),{fontes:'pncp,bll,tce-pr'});
   assert.deepEqual(calls,['pncp']);
   assert.ok(body.fontesIndisponiveis.includes('bll-compras'));
   assert.equal(body.statusFontes.find(f=>f.id==='bll-compras').status,'indisponivel');
-  assert.ok(body.statusFontes.find(f=>f.id==='querido-diario').motivoIndisponibilidade);
+  assert.equal(body.statusFontes.find(f=>f.id==='tce-pr').implementada,false);
+  assert.ok(body.statusFontes.find(f=>f.id==='tce-pr').motivoIndisponibilidade.includes('60s'));
 });
 test('UI defaults migrate to all implemented sources and legacy page has none off by default',()=>{
   const monitor=fs.readFileSync(path.resolve(__dirname,'../../apps/web/src/pages/licitacoes_components/PipelineMonitor.tsx'),'utf8');
@@ -197,7 +198,7 @@ test('real specialized adapters use Compras.gov modality codes, preserving sourc
   });
   const { body } = await invoke(routes.get('/search'), { fontes: 'contratacoes-14133,comprasgov-disputas' });
   assert.equal(body.statusFontes.filter(f=>f.implementada).length, 2);
-  assert.equal(body.statusFontes.length, 8);
+  assert.equal(body.statusFontes.length, 7);
   assert.ok(body.statusFontes.filter(s=>s.implementada).every(s => s.totalResults > 0));
   assert.ok(requested.every(url => ['5', '6'].includes(url.searchParams.get('codigoModalidade'))));
   assert.equal(body.data[0].origens.length, 2);
@@ -1095,4 +1096,36 @@ test('both b2g-search copies diagnose transparency/e-Compras and pause blocked p
     assert.ok(source.includes('transparencia-curitiba-html-inesperado'));
     assert.ok(source.includes('configuracaoTransparenciaFederal'));
   }
+});
+
+test('Querido Diário worker normalizes municipal gazette excerpts via public API shape', async () => {
+  const requested = [];
+  const fetchImpl = async url => {
+    requested.push(new URL(url));
+    return new Response(JSON.stringify({ total_gazettes: 2, gazettes: [
+      { territory_id: '4106902', territory_name: 'Curitiba', state_code: 'PR', date: '2026-12-15', url: 'https://example.org/diario-curitiba.pdf', excerpts: ['AVISO DE LICITAÇÃO. Pregão Eletrônico nº 42/2026. Objeto: aquisição de firewall para a rede municipal. Abertura da sessão em 22/12/2026 às 09:00. Valor total estimado: R$ 250.000,00.'] },
+      { territory_id: '3550308', territory_name: 'São Paulo', state_code: 'SP', date: '2026-12-15', url: 'https://example.org/diario-sp.pdf', excerpts: ['Pregão para aquisição de firewall.'] },
+    ] }), { headers: { 'content-type': 'application/json' } });
+  };
+  const { routes } = searchHarness(fetchImpl);
+  const { body } = await invoke(routes.get('/search'), { fontes: 'querido-diario', objeto: 'firewall', uf: 'PR', cidade: 'Curitiba', dataInicio: '2026-12-09', dataFim: '2026-12-16' });
+  assert.equal(requested.length, 1);
+  assert.equal(requested[0].hostname, 'api.queridodiario.ok.org.br');
+  assert.equal(requested[0].searchParams.get('territory_ids'), '4106902');
+  assert.equal(requested[0].searchParams.get('published_since'), '2026-12-09');
+  assert.equal(body.data.length, 1);
+  assert.equal(body.data[0].fonte, 'Querido Diário');
+  assert.equal(body.data[0].municipio, 'Curitiba');
+  assert.equal(body.data[0].uf, 'PR');
+  assert.ok(String(body.data[0].valor).includes('250'));
+  assert.ok(body.data[0].dataEncerramento.startsWith('2026-12-22'));
+  assert.equal(body.statusFontes.filter(f => !f.implementada).length, 5);
+  assert.equal(body.statusFontes.find(f => f.id === 'querido-diario').status, 'ok');
+});
+test('Querido Diário HTTP error becomes honest source diagnostic', async () => {
+  const { routes } = searchHarness(async () => new Response('erro', { status: 503 }));
+  const { body } = await invoke(routes.get('/search'), { fontes: 'querido-diario', objeto: 'firewall' });
+  const status = body.statusFontes.find(f => f.id === 'querido-diario');
+  assert.equal(status.status, 'error');
+  assert.ok(JSON.stringify(status).includes('503'));
 });
