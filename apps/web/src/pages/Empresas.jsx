@@ -353,7 +353,7 @@ export default function Empresas({ clientType = 'B2B' }) {
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE
   );
-  const pagination = {
+  const paginationInfo = {
     from: filteredEmpresas.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1,
     to: Math.min(currentPage * PAGE_SIZE, filteredEmpresas.length),
     total: filteredEmpresas.length,
@@ -770,7 +770,7 @@ export default function Empresas({ clientType = 'B2B' }) {
         columns={columns}
         searchTerm={searchTerm}
         onSearchChange={setSearchTerm}
-        pagination={enablePagination ? pagination : {
+        pagination={enablePagination ? paginationInfo : {
           currentPage,
           totalPages: Math.ceil(filteredEmpresas.length / itemsPerPage),
           itemsPerPage,
