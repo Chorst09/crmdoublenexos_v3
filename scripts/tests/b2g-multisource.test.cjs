@@ -10,7 +10,7 @@ const ids = ['pncp','comprasnet','dou','curitiba-ecompras','transparencia-curiti
 function searchHarness(fetchImpl = global.fetch, env = {}) {
   const routes = new Map();
   const router = { get: (url, ...handlers) => routes.set(url, handlers.at(-1)) };
-  const ctx = { require: name => name === 'express' ? { Router: () => router } : name === 'jsonwebtoken' ? {} : name === '../lib/b2gLocation.cjs' ? require('../../apps/api/lib/b2gLocation.cjs') : name === '../lib/douNotice.cjs' ? require('../../apps/api/lib/douNotice.cjs') : require(name),
+  const ctx = { require: name => name === 'express' ? { Router: () => router } : name === 'jsonwebtoken' ? {} : name === '../lib/b2gLocation.cjs' ? require('../../apps/api/lib/b2gLocation.cjs') : name === '../lib/douNotice.cjs' ? require('../../apps/api/lib/douNotice.cjs') : name.endsWith('lib/b2gAlertas.cjs') ? require('../../apps/api/lib/b2gAlertas.cjs') : require(name),
     module: { exports: {} }, process: { env: { JWT_SECRET:'test-only', B2G_SOURCE_TIMEOUT_MS:'1000', ...env } },
     URL, URLSearchParams, AbortSignal, AbortController, global: { fetch: fetchImpl }, setTimeout, clearTimeout, console, itNoticeFilterPromise: import('../../apps/api/lib/itNoticeFilter.mjs') };
   vm.createContext(ctx);

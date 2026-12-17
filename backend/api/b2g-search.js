@@ -34,6 +34,31 @@ const fetch = (url, options = {}) => {
 const { createDouEnricher } = require('../../apps/api/lib/douNotice.cjs');
 const enrichDouNotice = createDouEnricher({ fetchImpl: fetch });
 
+const { verifyAlertsAfterSearch } = require('../../apps/api/lib/b2gAlertas.cjs');
+
+// Alertas no painel: ao final da busca autenticada, avalia os alertas ativos
+// do usuário/tenant contra os resultados deduplicados e cria notificações
+// novas (deduplicadas). Falha aqui nunca quebra a busca: vira diagnóstico.
+// Limitação: só dispara quando alguém busca, até existir job agendado.
+async function verificarAlertasDaBusca(req, items) {
+  const userId = req.user?.id || req.user?.userId || null;
+  if (!userId || !items.length) return undefined;
+  try {
+    const { prisma } = require('../../apps/api/lib/prisma.cjs');
+    const timeout = new Promise((resolve) => setTimeout(
+      () => resolve({ verificados: 0, correspondencias: 0, notificacoesCriadas: 0, duplicadas: 0, erros: 0, pendente: true }),
+      3000
+    ));
+    return await Promise.race([
+      verifyAlertsAfterSearch({ prisma, userId, tenantId: req.user?.tenantCompanyId || null, items }),
+      timeout
+    ]);
+  } catch (err) {
+    console.error('[b2g-search] Falha ao verificar alertas:', err.message);
+    return { verificados: 0, correspondencias: 0, notificacoesCriadas: 0, duplicadas: 0, erros: 1 };
+  }
+}
+
 const JWT_SECRET = (() => {
   const secret = String(process.env.JWT_SECRET || '').trim();
   if (!secret) throw new Error('JWT_SECRET precisa estar configurado');
@@ -2213,6 +2238,7 @@ router.get('/search', auth, async (req, res) => {
     }
 
     const errosDeduplicados = Array.from(new Set(todosErros.filter(Boolean)));
+    const alertasResumo = await verificarAlertasDaBusca(req, deduplicados);
     res.json({
       data: ordenados.map(item => ({ ...item, classificacaoTI: {
         ...ti.classifyITNotice(item),
@@ -2227,6 +2253,7 @@ router.get('/search', auth, async (req, res) => {
       avisoPeriodo: avisoPeriodo || undefined,
       fontesConsultadas: statusFontes.map(source => source.id),
       erros: errosDeduplicados.length > 0 ? errosDeduplicados : undefined,
+      alertas: alertasResumo,
       timestamp: new Date().toISOString()
     });
   } catch (err) {
