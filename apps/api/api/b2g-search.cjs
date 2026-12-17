@@ -70,6 +70,15 @@ const toISODate = (value) => {
   return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`;
 };
 
+const shiftISODate = (value, days) => {
+  const iso = toISODate(value);
+  if (!iso) return null;
+  const date = new Date(`${iso.slice(0, 10)}T12:00:00Z`);
+  if (!Number.isFinite(date.getTime())) return null;
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
 const formatCurrency = (value) => {
   if (value == null || typeof value === 'boolean') return null;
   let text = String(value).trim().replace(/^R\$\s*/i, '').replace(/\s/g, '');
@@ -329,6 +338,21 @@ const isEditalVigente = (item, referenceTime = Date.now()) => {
   return true;
 };
 
+// Ata SRP é buscada por vigência, não pela data de publicação/assinatura:
+// uma ata vigente pode ter começado muito antes da janela de publicação da UI.
+// Sem data final conhecida, mantém o comportamento antigo (início na janela),
+// para não presumir vigência infinita.
+const isAtaVigenteNoPeriodo = (inicio, final, dataInicio, dataFim) => {
+  const end = parseDateTime(final, true);
+  if (!end) return isWithinDateRange(inicio, dataInicio, dataFim);
+  const start = parseDateTime(inicio, false);
+  const periodStart = dataInicio ? parseDateTime(dataInicio, false) : null;
+  const periodEnd = dataFim ? parseDateTime(dataFim, true) : null;
+  if (start && periodEnd && start > periodEnd) return false;
+  if (periodStart && end < periodStart) return false;
+  return true;
+};
+
 // ─── PNCP - Publicações ───────────────────────────────────────────────────────
 
 const PNCP_BASE = 'https://pncp.gov.br/api/consulta/v1';
@@ -464,9 +488,12 @@ async function buscarDOU({ objeto, termos = '', uf = '', cidade = '', dataInicio
     if (resultados.length >= limit) break;
     try {
       const url = new URL(DOU_SEARCH_URL);
-      // O portal combina palavras soltas por OR. Consultar a localização primeiro
-      // evita que resultados nacionais ocupem toda a primeira página.
-      url.searchParams.set('q', cidade || UF_NAMES[String(uf).toUpperCase()] || query);
+      // Termo e localização vão juntos na consulta ao portal. Antes a
+      // localização substituía o termo, a coleta vinha genérica da UF/cidade
+      // e o filtro local de objeto zerava o resultado. O filtro local e o
+      // filtro final de UF/cidade continuam como refinamento.
+      const locationQuery = cidade || UF_NAMES[String(uf).toUpperCase()] || '';
+      url.searchParams.set('q', [query, locationQuery].filter(Boolean).join(' '));
       url.searchParams.set('s', 'do3');
       url.searchParams.set('exactDate', 'personalizado');
       url.searchParams.set('sortType', '0');
@@ -1668,7 +1695,7 @@ async function buscarAtasPNCP({ objeto, uf, cidade, pagina = 1, tamanhoPagina = 
     url.searchParams.set('pagina', String(page)); url.searchParams.set('tamanhoPagina', '50');
     try {
       const items = await fetchPNCPItems(url, 'Atas PNCP', { timeoutMs: 4000 });
-      const notices = await mapWithConcurrency(items.filter(item => !item.cancelado && isWithinDateRange(item.dataPublicacaoPncp || item.dataAssinatura, dataInicio, dataFim) && matchObjeto(item.objetoContratacao, objeto)), 4, async item => {
+      const notices = await mapWithConcurrency(items.filter(item => !item.cancelado && isAtaVigenteNoPeriodo(item.vigenciaInicio || item.dataAssinatura || item.dataPublicacaoPncp, item.vigenciaFim, dataInicio, dataFim) && matchObjeto(item.objetoContratacao, objeto)), 4, async item => {
         let compra = {};
         const ref = String(item.numeroControlePNCPCompra || '').match(/^(\d{14})-1-(\d+)\/(\d{4})$/);
         if ((uf || cidade) && ref) {
@@ -1693,8 +1720,11 @@ async function buscarAtasPNCP({ objeto, uf, cidade, pagina = 1, tamanhoPagina = 
           linkCompraPNCP, linkAtaPNCP: linkAta,
           status: 'Ata de Registro de Preços', documentos: docs, pdfUrl: linkAta || linkCompraPNCP || null };
         notice.link = notice.linkAtaPNCP || linkCompraPNCP;
-        if (uf && notice.uf !== uf) return null;
-        if (cidade && !normalizeSearchText(notice.municipio).includes(normalizeSearchText(cidade))) return null;
+        // UF/cidade desconhecidas não são excluídas em silêncio aqui: a ata
+        // segue com aviso e o filtro final a conta como semUf/semCidade.
+        if (uf && notice.uf && notice.uf !== uf) return null;
+        if (cidade && notice.municipio && !normalizeSearchText(notice.municipio).includes(normalizeSearchText(cidade))) return null;
+        if ((uf && !notice.uf) || (cidade && !notice.municipio)) errors.push('Atas PNCP: localização não confirmada para ata retornada; ela não é exibida como se fosse do recorte solicitado.');
         recordSourceResults([notice]); return notice;
       });
       resultados.push(...notices.filter(Boolean).slice(0, limit - resultados.length));
@@ -1708,22 +1738,28 @@ async function buscarAtasSRP({ objeto, uf, cidade, pagina = 1, tamanhoPagina = 2
   const url = new URL('https://dadosabertos.compras.gov.br/modulo-arp/1_consultarARP');
   url.searchParams.set('pagina', String(Math.max(1, Number(pagina))));
   url.searchParams.set('tamanhoPagina', String(clampNumber(tamanhoPagina, 10, 500, 40)));
-  url.searchParams.set('dataVigenciaInicialMin', toDadosAbertosDate(dataInicio, diasAtras(60)));
+  // A janela da UI é de publicação, mas ata se busca por vigência: ampliar o
+  // início em 1 ano para alcançar atas vigentes iniciadas antes da janela.
+  // O recorte fino é local, por sobreposição de vigência (isAtaVigenteNoPeriodo).
+  url.searchParams.set('dataVigenciaInicialMin', shiftISODate(dataInicio, -365) || toDadosAbertosDate(null, diasAtras(365)));
   url.searchParams.set('dataVigenciaInicialMax', toDadosAbertosDate(dataFim, hoje()));
-  const resultados = [], errors = [];
+  const resultados = [], errors = [], warnings = [];
   const limit = clampNumber(tamanhoPagina, 10, 50, 20);
   try {
     for await (const items of dadosAbertosPages(url, 'Atas SRP')) {
       const notices = await mapWithConcurrency(items.filter(item => matchObjeto(item.objeto || item.objetoCompra || item.objetoAta, objeto)
-        && isWithinDateRange(item.dataAssinatura || item.dataVigenciaInicial, dataInicio, dataFim)), 4, async item => {
+        && isAtaVigenteNoPeriodo(item.dataVigenciaInicial || item.dataAssinatura, item.dataVigenciaFinal, dataInicio, dataFim)), 4, async item => {
         let location = { uf: item.unidadeOrgaoUfSigla || '', municipio: item.unidadeOrgaoMunicipioNome || '' };
         if ((uf && !location.uf) || (cidade && !location.municipio)) {
           try { location = await getUasgLocation(item.codigoUnidadeGerenciadora); }
           catch { /* Localização uasg opcional */ }
         }
-        // Só atas do recorte solicitado consomem o limite desta fonte.
-        if (uf && String(location.uf).toUpperCase() !== String(uf).toUpperCase()) return null;
-        if (cidade && !normalizeSearchText(location.municipio).includes(normalizeSearchText(cidade))) return null;
+        // Só atas fora do recorte conhecido são descartadas aqui. UF/cidade
+        // desconhecidas seguem com aviso e são contadas no diagnóstico final
+        // (semUf/semCidade), em vez de sumirem sem explicação.
+        if (uf && location.uf && String(location.uf).toUpperCase() !== String(uf).toUpperCase()) return null;
+        if (cidade && location.municipio && !normalizeSearchText(location.municipio).includes(normalizeSearchText(cidade))) return null;
+        if ((uf && !location.uf) || (cidade && !location.municipio)) warnings.push('Atas SRP: localização não confirmada para ata retornada; ela não é exibida como se fosse do recorte solicitado.');
 
         const docs = [];
         if (item.linkAtaPNCP) docs.push({ titulo: `Ata SRP ${item.numeroAtaRegistroPreco || ''}`.trim(), url: item.linkAtaPNCP, tipo: 'Ata de Registro de Preço' });
@@ -1768,7 +1804,7 @@ async function buscarAtasSRP({ objeto, uf, cidade, pagina = 1, tamanhoPagina = 2
       return { resultados: [], errors: [], warnings: ['Nenhuma ata correspondente encontrada.'], fallback: 'PNCP' };
     }
   }
-  return { resultados, errors: [] };
+  return { resultados, errors: [], warnings };
 }
 
 // ─── Worker: Pregões SIASG (compras.gov.br — dados abertos) ──────────────────
@@ -1968,7 +2004,7 @@ router.get('/search', auth, async (req, res) => {
       let motivo;
       if (uf && String(item.uf || '').toUpperCase() !== String(uf).toUpperCase()) motivo = item.uf ? 'uf' : 'semUf';
       else if (cidade && !matchesLocation(item, { cidade })) motivo = (item.municipio || item.cidade) ? 'cidade' : 'semCidade';
-      else if (!isWithinDateRange(item.dataPublicacao, dataInicio, dataFim)) motivo = 'periodo';
+      else if (!isWithinDateRange(item.dataPublicacao, dataInicio, dataFim) && !(item.isSRP && isAtaVigenteNoPeriodo(item.dataPublicacao, item.dataEncerramento, dataInicio, dataFim))) motivo = 'periodo';
       else if (apenasVigentes === 'true' && !isEditalVigente(item, referenceTime)) motivo = 'encerrados';
       else if (!ti.isITNotice(item)) motivo = 'foraTI';
       else if (!ti.matchesProductQuery(item, objeto)) motivo = 'produto';

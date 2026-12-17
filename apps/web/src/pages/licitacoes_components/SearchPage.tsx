@@ -172,6 +172,9 @@ export function SearchPage({ onNavigateToGerenciadas, onNavigateToPipeline }: { 
       const dataInicioEfetivo = dataInicial || getPastDaysISO(30);
       const params = new URLSearchParams({
         objeto: product.trim(),
+        // Termos de interesse alimentam fontes por consulta textual (ex.: DOU),
+        // que sem isso buscavam só pela localização e zeravam no filtro local.
+        termos: productPreferences.enabled ? productPreferences.products.join(',') : '',
         somenteTI: 'true',
         filtroProdutosAtivo: String(productPreferences.enabled),
         produtosInteresse: JSON.stringify(productPreferences.products.map(normalizeITText)),
