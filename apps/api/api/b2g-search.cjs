@@ -1573,38 +1573,6 @@ router.get('/fontes', auth, (req, res) => {
 
 // ─── GET /api/b2g-search/curitiba-ecompras ───────────────────────────────────
 
-// 🧪 TESTE TEMPORÁRIO - sem auth
-router.get('/curitiba-ecompras-test', async (req, res) => {
-  try {
-    const { objeto = 'notebook', tamanhoPagina = 5 } = req.query;
-    console.log('[TEST] Iniciando teste e-Compras Curitiba...');
-    
-    const result = await buscarCuritibaECompras({
-      objeto,
-      uf: '',
-      cidade: '',
-      tamanhoPagina: Number(tamanhoPagina),
-      dataInicio: '',
-      dataFim: ''
-    });
-    
-    const data = deduplicar(result.resultados || []);
-    console.log('[TEST] Resultado:', { resultados: data.length, errors: result.errors?.length || 0 });
-    
-    return res.status(200).json({
-      test: true,
-      data,
-      total: data.length,
-      fonte: 'e-Compras Curitiba (TEST)',
-      erros: result.errors,
-      timestamp: new Date().toISOString()
-    });
-  } catch (err) {
-    console.error('[TEST] Erro:', err);
-    return res.status(500).json({ test: true, error: err.message, stack: err.stack });
-  }
-});
-
 router.get('/curitiba-ecompras', auth, async (req, res) => {
   try {
     const {
@@ -1848,7 +1816,7 @@ const wrapWorker = async (id, fn, ...args) => {
     const status = isFatal
       ? 'error'
       : result.errors?.length
-        ? (resultados.length ? 'partial' : (result.fallback ? 'fallback' : 'ok'))
+        ? (resultados.length ? 'partial' : 'error')
         : result.fallback
           ? 'fallback'
           : 'ok';
@@ -1857,7 +1825,7 @@ const wrapWorker = async (id, fn, ...args) => {
       runId,
       status,
       lastRunAt: new Date().toISOString(),
-      lastError: isFatal ? (result.errors?.[0] || 'Falha na consulta desta fonte') : (status === 'partial' ? result.errors?.[0] : null),
+      lastError: isFatal ? (result.errors?.[0] || 'Falha na consulta desta fonte') : (status === 'partial' || status === 'error' ? result.errors?.[0] : null),
       totalResults: resultados.length,
       fallback: result.fallback || null,
       warnings: result.warnings || [],
