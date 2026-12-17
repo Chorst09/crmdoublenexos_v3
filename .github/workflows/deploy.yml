@@ -21,7 +21,7 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script_stop: true
           script: |
-            cd /var/www/crmnexointegrator_3026
+            cd /var/www/nexoscrm
 
             echo ">>> Atualizando código a partir da branch main..."
             git fetch origin main
@@ -34,6 +34,6 @@ jobs:
             npm run build
 
             echo ">>> Reiniciando aplicação no PM2..."
-            pm2 reload crmnexointegrator_3026 || pm2 restart crmnexointegrator_3026
+            pm2 reload nexoscrm-api || pm2 restart nexoscrm-api
 
             echo ">>> Deploy finalizado com sucesso!"
