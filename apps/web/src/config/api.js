@@ -117,6 +117,7 @@ export const API_ENDPOINTS = {
   projetos: `${API_BASE_URL}/projetos`,
   integration: {
     openapi: `${API_BASE_URL}/integration/openapi`,
+    docs: `${API_BASE_URL}/integration/docs`,
     partners: `${API_BASE_URL}/integration/admin/partners`,
     rotateSecret: (partnerId) => `${API_BASE_URL}/integration/admin/partners/${partnerId}/rotate-secret`
   },

@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { prisma } = require('../lib/prisma.cjs');
 const { authenticateToken, requireRole } = require('../lib/auth.cjs');
+const { getTenantCompanyId } = require('../lib/tenantScope.cjs');
+const { registerIntegrationReadRoutes } = require('./integration-read.cjs');
 
 const router = express.Router();
 
@@ -710,7 +712,8 @@ const getDefaultScopes = () => [
   'pre_sales:write',
   'webhooks:write',
   'mapping:read',
-  'mapping:write'
+  'mapping:write',
+  'crm:read'
 ];
 
 const extractBearerToken = (req) => {
@@ -1393,6 +1396,26 @@ router.get('/openapi', (req, res) => {
   return res.sendFile(openApiPath);
 });
 
+// Documentação interativa (Swagger UI) para os parceiros testarem a API no navegador.
+router.get('/docs', (req, res) => {
+  res.type('html').send(`<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>API de Integração do CRM</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js" crossorigin></script>
+  <script>
+    window.ui = SwaggerUIBundle({ url: './openapi', dom_id: '#swagger-ui', deepLinking: true });
+  </script>
+</body>
+</html>`);
+});
+
 router.post('/oauth/token', async (req, res) => {
   try {
     const grantType = normalizeString(req.body?.grant_type, 80);
@@ -1500,6 +1523,21 @@ router.post('/oauth/token', async (req, res) => {
 const adminRouter = express.Router();
 adminRouter.use(authenticateToken, requireRole(['ADMIN']));
 
+// Garante que o administrador só acesse parceiros da própria empresa (tenant)
+// em todas as rotas /partners/:id/*.
+adminRouter.param('id', async (req, res, next, id) => {
+  try {
+    if (!getTenantCompanyId(req.user)) return next();
+    const partner = await prisma.integration.findUnique({ where: { id: String(id) } });
+    if (!partner || !canManagePartner(req.user, partner)) {
+      return sendError(res, 404, 'PARTNER_NOT_FOUND', 'Parceiro não encontrado.', req.correlationId);
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+});
+
 adminRouter.get('/partners', async (req, res) => {
   try {
     const partners = await prisma.integration.findMany({
@@ -1520,7 +1558,7 @@ adminRouter.get('/partners', async (req, res) => {
     });
 
     return res.json({
-      data: partners.map((partner) => ({
+      data: partners.filter((partner) => canManagePartner(req.user, partner)).map((partner) => ({
         ...serializeIntegration(partner),
         stats: {
           tokens: partner._count.oauthTokens,
@@ -1535,6 +1573,28 @@ adminRouter.get('/partners', async (req, res) => {
     return sendError(res, 500, 'PARTNERS_LIST_FAILED', 'Não foi possível listar parceiros de integração.', req.correlationId);
   }
 });
+
+// Parceiros criados por um administrador de empresa ficam presos à empresa (tenant) dele:
+// a API pública só devolve dados desse tenant. Parceiros criados pelo MASTER ficam globais.
+const buildPartnerMetadata = (req) => {
+  const base = req.body?.metadata && typeof req.body.metadata === 'object' ? { ...req.body.metadata } : {};
+  delete base.tenantCompanyId;
+  const tenantCompanyId = getTenantCompanyId(req.user);
+  if (tenantCompanyId) base.tenantCompanyId = tenantCompanyId;
+  return Object.keys(base).length > 0 ? base : null;
+};
+
+const getPartnerTenant = (partner) =>
+  partner?.metadata && typeof partner.metadata === 'object'
+    ? String(partner.metadata.tenantCompanyId || '').trim() || null
+    : null;
+
+// Administrador de empresa só enxerga e altera parceiros da própria empresa.
+const canManagePartner = (user, partner) => {
+  const tenantCompanyId = getTenantCompanyId(user);
+  if (!tenantCompanyId) return true;
+  return getPartnerTenant(partner) === tenantCompanyId;
+};
 
 adminRouter.post('/partners', async (req, res) => {
   try {
@@ -1559,7 +1619,7 @@ adminRouter.post('/partners', async (req, res) => {
         provider,
         partnerTier,
         config: req.body?.config && typeof req.body.config === 'object' ? req.body.config : {},
-        metadata: req.body?.metadata && typeof req.body.metadata === 'object' ? req.body.metadata : null,
+        metadata: buildPartnerMetadata(req),
         isActive: req.body?.isActive !== undefined ? normalizeBoolean(req.body.isActive, true) : true,
         webhookUrl: normalizeUrl(req.body?.webhookUrl),
         clientId,
@@ -1617,7 +1677,7 @@ adminRouter.put('/partners/:id', async (req, res) => {
     }
 
     const current = await prisma.integration.findUnique({ where: { id: partnerId } });
-    if (!current) {
+    if (!current || !canManagePartner(req.user, current)) {
       return sendError(res, 404, 'PARTNER_NOT_FOUND', 'Parceiro não encontrado.', req.correlationId);
     }
 
@@ -1642,7 +1702,16 @@ adminRouter.put('/partners/:id', async (req, res) => {
       partnerTier: partnerTier || undefined,
       scopes: req.body?.scopes ? parseScopeList(req.body.scopes) : undefined,
       config: req.body?.config && typeof req.body.config === 'object' ? req.body.config : undefined,
-      metadata: req.body?.metadata && typeof req.body.metadata === 'object' ? req.body.metadata : undefined,
+      metadata:
+        req.body?.metadata && typeof req.body.metadata === 'object'
+          ? (() => {
+              const next = { ...req.body.metadata };
+              delete next.tenantCompanyId;
+              const tenant = getPartnerTenant(current);
+              if (tenant) next.tenantCompanyId = tenant;
+              return next;
+            })()
+          : undefined,
       isActive: req.body?.isActive !== undefined ? normalizeBoolean(req.body.isActive, current.isActive) : undefined,
       webhookUrl: req.body?.webhookUrl !== undefined ? normalizeUrl(req.body.webhookUrl) : undefined,
       rateLimitPerMinute:
@@ -3589,6 +3658,8 @@ v1Router.post(
     return res.status(202).json({ data: result });
   })
 );
+
+registerIntegrationReadRoutes(v1Router, { requireIntegrationScopes, sendError });
 
 router.use('/v1', v1Router);
 

@@ -297,6 +297,321 @@ paths:
         '202':
           description: Evento enfileirado
 
+  /v1/companies:
+    get:
+      tags: [CRM - Leitura]
+      summary: Listar empresas (clientes)
+      security:
+        - OAuth2ClientCredentials: [crm:read]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: updatedSince
+          in: query
+          description: Somente registros alterados a partir desta data/hora (ISO 8601). Use para sincronização incremental.
+          schema:
+            type: string
+            format: date-time
+        - name: search
+          in: query
+          description: Parte do nome
+          schema:
+            type: string
+        - name: document
+          in: query
+          description: CNPJ (com ou sem máscara)
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: Status
+          schema:
+            type: string
+            enum: [LEAD, PROSPECT, ACTIVE, INACTIVE, CHURNED]
+        - name: clientType
+          in: query
+          description: Tipo de cliente
+          schema:
+            type: string
+            enum: [B2B, B2G]
+      responses:
+        '200':
+          description: Lista paginada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagedList'
+        '400':
+          $ref: '#/components/responses/StandardError'
+        '401':
+          $ref: '#/components/responses/StandardError'
+        '403':
+          $ref: '#/components/responses/StandardError'
+
+  /v1/companies/{id}:
+    get:
+      tags: [CRM - Leitura]
+      summary: Detalhar empresa com contatos
+      description: Retorna a empresa e a lista de contatos.
+      security:
+        - OAuth2ClientCredentials: [crm:read]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Registro encontrado
+        '404':
+          $ref: '#/components/responses/StandardError'
+
+  /v1/companies/{id}/contacts:
+    get:
+      tags: [CRM - Leitura]
+      summary: Listar contatos da empresa
+      description: Contatos da empresa, principal primeiro.
+      security:
+        - OAuth2ClientCredentials: [crm:read]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Registro encontrado
+        '404':
+          $ref: '#/components/responses/StandardError'
+
+  /v1/opportunities:
+    get:
+      tags: [CRM - Leitura]
+      summary: Listar oportunidades
+      security:
+        - OAuth2ClientCredentials: [crm:read]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: updatedSince
+          in: query
+          description: Somente registros alterados a partir desta data/hora (ISO 8601). Use para sincronização incremental.
+          schema:
+            type: string
+            format: date-time
+        - name: stage
+          in: query
+          description: Etapa do funil
+          schema:
+            type: string
+            enum: [LEAD, QUALIFICATION, DIAGNOSIS, PROPOSAL, NEGOTIATION, WON, LOST]
+        - name: companyId
+          in: query
+          description: ID da empresa
+          schema:
+            type: string
+        - name: search
+          in: query
+          description: Parte do título
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Lista paginada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagedList'
+        '400':
+          $ref: '#/components/responses/StandardError'
+        '401':
+          $ref: '#/components/responses/StandardError'
+        '403':
+          $ref: '#/components/responses/StandardError'
+
+  /v1/opportunities/{id}:
+    get:
+      tags: [CRM - Leitura]
+      summary: Detalhar oportunidade
+      description: Aceita o ID ou o número da oportunidade. Inclui produtos e propostas.
+      security:
+        - OAuth2ClientCredentials: [crm:read]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Registro encontrado
+        '404':
+          $ref: '#/components/responses/StandardError'
+
+  /v1/proposals:
+    get:
+      tags: [CRM - Leitura]
+      summary: Listar propostas
+      security:
+        - OAuth2ClientCredentials: [crm:read]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: updatedSince
+          in: query
+          description: Somente registros alterados a partir desta data/hora (ISO 8601). Use para sincronização incremental.
+          schema:
+            type: string
+            format: date-time
+        - name: status
+          in: query
+          description: Status
+          schema:
+            type: string
+            enum: [DRAFT, SENT, VIEWED, ACCEPTED, REJECTED, EXPIRED]
+        - name: opportunityId
+          in: query
+          description: ID da oportunidade
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Lista paginada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagedList'
+        '400':
+          $ref: '#/components/responses/StandardError'
+        '401':
+          $ref: '#/components/responses/StandardError'
+        '403':
+          $ref: '#/components/responses/StandardError'
+
+  /v1/proposals/{id}:
+    get:
+      tags: [CRM - Leitura]
+      summary: Detalhar proposta com itens
+      description: Aceita o ID ou o número da proposta.
+      security:
+        - OAuth2ClientCredentials: [crm:read]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Registro encontrado
+        '404':
+          $ref: '#/components/responses/StandardError'
+
+  /v1/contracts:
+    get:
+      tags: [CRM - Leitura]
+      summary: Listar contratos
+      security:
+        - OAuth2ClientCredentials: [crm:read]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: updatedSince
+          in: query
+          description: Somente registros alterados a partir desta data/hora (ISO 8601). Use para sincronização incremental.
+          schema:
+            type: string
+            format: date-time
+        - name: status
+          in: query
+          description: Status
+          schema:
+            type: string
+            enum: [DRAFT, AWAITING_SIGNATURE, ACTIVE, RENEWAL_PENDING, EXPIRED, CANCELLED, RENEWED]
+        - name: companyId
+          in: query
+          description: ID da empresa
+          schema:
+            type: string
+        - name: endingBefore
+          in: query
+          description: Contratos que vencem até esta data (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Lista paginada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagedList'
+        '400':
+          $ref: '#/components/responses/StandardError'
+        '401':
+          $ref: '#/components/responses/StandardError'
+        '403':
+          $ref: '#/components/responses/StandardError'
+
+  /v1/contracts/{id}:
+    get:
+      tags: [CRM - Leitura]
+      summary: Detalhar contrato
+      description: Aceita o ID ou o número do contrato.
+      security:
+        - OAuth2ClientCredentials: [crm:read]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Registro encontrado
+        '404':
+          $ref: '#/components/responses/StandardError'
+
+  /v1/products:
+    get:
+      tags: [CRM - Leitura]
+      summary: Listar produtos e serviços
+      security:
+        - OAuth2ClientCredentials: [crm:read]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: search
+          in: query
+          description: Parte do nome
+          schema:
+            type: string
+        - name: category
+          in: query
+          description: Categoria
+          schema:
+            type: string
+        - name: active
+          in: query
+          description: true ou false
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Lista paginada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagedList'
+        '400':
+          $ref: '#/components/responses/StandardError'
+        '401':
+          $ref: '#/components/responses/StandardError'
+        '403':
+          $ref: '#/components/responses/StandardError'
+
   /admin/partners:
     get:
       summary: Listar parceiros (admin interno)
@@ -355,12 +670,30 @@ components:
             webhooks:write: Emissão manual de eventos webhook
             mapping:read: Leitura de mapeamentos
             mapping:write: Escrita de mapeamentos
+            crm:read: Leitura de empresas, contatos, oportunidades, propostas, contratos e produtos
     InternalJwt:
       type: http
       scheme: bearer
       bearerFormat: JWT
 
   parameters:
+    Page:
+      name: page
+      in: query
+      description: Página (começa em 1)
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: pageSize
+      in: query
+      description: Itens por página (máximo 200)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
     IdempotencyKey:
       in: header
       name: Idempotency-Key
@@ -378,6 +711,21 @@ components:
             $ref: '#/components/schemas/StandardError'
 
   schemas:
+    PagedList:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+        pagination:
+          type: object
+          properties:
+            page: { type: integer }
+            pageSize: { type: integer }
+            total: { type: integer }
+            totalPages: { type: integer }
+            hasMore: { type: boolean }
     StandardError:
       type: object
       properties:
