@@ -31,7 +31,7 @@ const DEFAULT_PARTNER_FORM = {
   type: 'ERP',
   provider: 'TOTVS',
   partnerTier: 'BRONZE',
-  scopes: 'b2b:read b2b:write b2g:read b2g:write pre_sales:read pre_sales:write',
+  scopes: 'crm:read b2b:read b2b:write b2g:read b2g:write pre_sales:read pre_sales:write',
   webhookUrl: '',
   rateLimitPerMinute: ''
 };
@@ -3428,7 +3428,7 @@ export default function Administracao() {
                 </p>
               </div>
               <a
-                href={API_ENDPOINTS.integration.openapi}
+                href={API_ENDPOINTS.integration.docs}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center justify-center bg-blue-600 text-white px-3 py-2 rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium"
