@@ -47,6 +47,7 @@ import {
   Filler
 } from 'chart.js';
 import { Bar, Doughnut, Line } from 'react-chartjs-2';
+import '../theme/chartTheme';
 
 import { buildApiUrl, getAuthHeaders } from '../config/api';
 import { normalizeTextList } from '../lib/text-utils.ts';

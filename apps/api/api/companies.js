@@ -158,7 +158,9 @@ export default async function handler(req) {
         contacts: true,
         opportunities: {
           include: {
-            owner: true
+            // owner: true trazia o usuario inteiro (inclusive hash de senha)
+            // para cada oportunidade de cada empresa da listagem.
+            owner: { select: { id: true, name: true, email: true, role: true } }
           }
         },
         _count: {

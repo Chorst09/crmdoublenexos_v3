@@ -119,6 +119,35 @@ async function ensureB2GTablesExist() {
   }
 }
 
+// PostgreSQL não cria índice para chaves estrangeiras. As listagens dos
+// módulos (empresas, oportunidades, atividades) usam include do Prisma, que
+// vira "WHERE companyId IN (...)" / "WHERE opportunityId IN (...)": sem estes
+// índices cada abertura de módulo faz varredura completa das tabelas.
+// CONCURRENTLY não bloqueia escrita; IF NOT EXISTS torna idempotente.
+const PERFORMANCE_INDEXES = [
+  ['Opportunity_companyId_idx', 'Opportunity', 'companyId'],
+  ['Opportunity_ownerId_idx', 'Opportunity', 'ownerId'],
+  ['Opportunity_stage_idx', 'Opportunity', 'stage'],
+  ['Activity_opportunityId_idx', 'Activity', 'opportunityId'],
+  ['Activity_companyId_idx', 'Activity', 'companyId'],
+  ['Activity_assignedToId_idx', 'Activity', 'assignedToId'],
+  ['Contact_companyId_idx', 'Contact', 'companyId'],
+  ['OpportunityProduct_productId_idx', 'OpportunityProduct', 'productId'],
+];
+
+async function ensurePerformanceIndexes() {
+  if (!isDatabaseConnected || !realPrisma) return;
+  for (const [name, table, column] of PERFORMANCE_INDEXES) {
+    try {
+      await realPrisma.$executeRawUnsafe(
+        `CREATE INDEX CONCURRENTLY IF NOT EXISTS "${name}" ON "${table}" ("${column}")`
+      );
+    } catch (err) {
+      console.warn(`[Prisma Init] Índice ${name} não criado:`, err.message);
+    }
+  }
+}
+
 if (!isPlaceholderUrl) {
   try {
     // Bound this client's pool independently of the machine's CPU count.
@@ -135,7 +164,7 @@ if (!isPlaceholderUrl) {
       }
     };
     realPrisma = new PrismaClient(prismaOptions);
-    ensureB2GTablesExist();
+    ensureB2GTablesExist().then(ensurePerformanceIndexes);
   } catch (err) {
     console.warn('[AI Studio] Erro ao instanciar PrismaClient real:', err.message);
     realPrisma = null;
