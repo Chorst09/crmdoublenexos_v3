@@ -35,6 +35,7 @@ import {
   ServiceDeskData
 } from '@/lib/types/service-desk-pricing';
 import { ForecastService } from '@/lib/services/forecast-service';
+import { ForecastProjectionChart } from '../charts/ForecastProjectionChart';
 
 export interface ForecastTabModuleProps {
   data: ForecastData;
@@ -219,26 +220,12 @@ export function ForecastTabModule({ data, onUpdate, isLoading = false, fullData 
           <Card>
             <CardHeader>
               <CardTitle>Projeção de Receita e Lucro</CardTitle>
-              <div className="flex items-center space-x-4">
-                {data.scenarios.map((scenario) => (
-                  <div key={scenario.id} className="flex items-center space-x-2">
-                    <div 
-                      className="w-3 h-3 rounded-full" 
-                      style={{ backgroundColor: scenario.color }}
-                    />
-                    <span className="text-sm">{scenario.name}</span>
-                  </div>
-                ))}
-              </div>
+              <p className="text-sm text-muted-foreground">
+                Valores mensais por cenário ao longo de {contractDuration} meses. Passe o mouse para ver cada mês.
+              </p>
             </CardHeader>
             <CardContent>
-              <div className="h-80 flex items-center justify-center bg-slate-50 rounded-lg">
-                <div className="text-center">
-                  <BarChart3 className="h-12 w-12 text-slate-400 mx-auto mb-2" />
-                  <p className="text-slate-600">Gráfico de Projeções</p>
-                  <p className="text-sm text-slate-500">Integração com biblioteca de gráficos</p>
-                </div>
-              </div>
+              <ForecastProjectionChart scenarios={data.scenarios as any} />
             </CardContent>
           </Card>
 
