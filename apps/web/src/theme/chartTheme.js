@@ -63,3 +63,11 @@ Chart.register({
 export function updateChartThemes() {
   for (const chart of Object.values(Chart.instances)) chart.update('none');
 }
+
+// Re-renderiza os graficos quando o ThemeProvider troca o tema do documento.
+if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+  new MutationObserver(updateChartThemes).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme', 'class']
+  });
+}

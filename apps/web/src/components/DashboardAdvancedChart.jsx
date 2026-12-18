@@ -20,6 +20,7 @@ import {
   Filler
 } from 'chart.js';
 import { Line, Bar, Doughnut, Radar, PolarArea } from 'react-chartjs-2';
+import '../theme/chartTheme';
 import { DASHBOARD_COLORS as BASE_DASHBOARD_COLORS, CHART_CONFIG } from '../constants/dashboardTheme';
 import '../styles/dashboardEffects.css';
 import { CHART_3D_PALETTE } from '../theme/chart3dGeometry.mjs';

@@ -14,6 +14,7 @@ import {
   Tooltip
 } from 'chart.js';
 import { Bar, Doughnut, Line } from 'react-chartjs-2';
+import '../theme/chartTheme';
 import { useLocation, useNavigate } from 'react-router-dom';
 import ExecutiveMarketCards from './ExecutiveMarketCards';
 import ExecutiveModuleNavigation from './ExecutiveModuleNavigation';

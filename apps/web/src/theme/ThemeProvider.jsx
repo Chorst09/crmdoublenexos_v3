@@ -1,5 +1,4 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { updateChartThemes } from './chartTheme';
 
 const THEME_STORAGE_KEY = 'crm-theme';
 
@@ -61,8 +60,10 @@ export function ThemeProvider({ children }) {
 
   // Keep DOM in sync whenever resolvedTheme changes.
   useEffect(() => {
+    // Os graficos (chart.js) escutam a troca de tema em ./chartTheme, que so
+    // e carregado pelos modulos que tem grafico: assim o chart.js nao entra
+    // no pacote inicial que todo modulo precisa baixar.
     applyResolvedThemeToDocument(resolvedTheme);
-    updateChartThemes();
   }, [resolvedTheme]);
 
   // If following system, listen for OS theme changes.

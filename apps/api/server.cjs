@@ -2,6 +2,7 @@ require('./lib/load-env.cjs');
 
 const express = require('express');
 const cors = require('cors');
+const compression = require('compression');
 const path = require('path');
 const fs = require('fs');
 const { authenticateToken } = require('./lib/auth.cjs');
@@ -250,6 +251,9 @@ const enforceRolePolicies = (req, res, next) => {
 };
 
 // Middlewares
+// Listagens (empresas, oportunidades, atividades) retornam JSON de varios MB;
+// comprimido cai ~85%, o que encurta a abertura dos modulos em redes lentas.
+app.use(compression());
 app.use(cors(corsOptions));
 app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || '150mb' }));
 app.use(express.urlencoded({ extended: true, limit: process.env.JSON_BODY_LIMIT || '150mb' }));
@@ -389,7 +393,6 @@ app.use('/api/test-flow', testFlowB2B.router);
 const handleLegacyAPI = (apiPath) => {
   return async (req, res) => {
     try {
-      console.log(`🔄 handleLegacyAPI: ${req.method} ${req.path} -> ${apiPath}`);
       
       const fullPath = path.resolve(__dirname, apiPath);
       const { default: handler } = await import(`file://${fullPath}`);
@@ -404,7 +407,6 @@ const handleLegacyAPI = (apiPath) => {
         user: req.user
       };
 
-      console.log(`📦 Request data: ${JSON.stringify({ method: req.method, query: req.query, body: req.body }, null, 2)}`);
 
       const response = await handler(request);
       
@@ -413,24 +415,20 @@ const handleLegacyAPI = (apiPath) => {
         const contentType = response.headers?.get?.('content-type') || '';
 
         if (status === 204) {
-          console.log(`✅ Response: ${status} (no content)`);
           return res.sendStatus(204);
         }
 
         if (contentType.includes('application/json')) {
           const data = await response.json().catch(() => ({}));
-          console.log(`✅ Response JSON: ${status}`);
           return res.status(status).json(data);
         }
 
         const text = await response.text().catch(() => '');
-        console.log(`✅ Response TEXT: ${status}`);
         if (!text) {
           return res.sendStatus(status);
         }
         return res.status(status).send(text);
       } else {
-        console.log(`✅ Direct response`);
         res.json(response);
       }
     } catch (error) {

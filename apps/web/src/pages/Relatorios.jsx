@@ -14,6 +14,7 @@ import {
   Filler
 } from "chart.js";
 import { Line, Doughnut, Bar } from "react-chartjs-2";
+import '../theme/chartTheme';
 import {
   Activity,
   BarChart3,
