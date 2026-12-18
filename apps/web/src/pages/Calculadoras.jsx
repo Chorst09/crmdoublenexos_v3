@@ -28,6 +28,7 @@ import { summarizeCalculatorSnapshot } from '../utils/calculator-proposal.mjs';
 import { buildCommercialFinancialSummaryHtml } from '../utils/preSalesBudgetPrint';
 import PageHeader from '../components/PageHeader';
 import Modal from '../components/Modal';
+import SavedProposalsPanel from '../components/calculadoras/SavedProposalsPanel';
 import { buildApiUrl, getAuthHeaders } from '../config/api';
 import { syncFromCrmSettings } from '../precificacao/lib/stores/configuration-store';
 
@@ -1309,6 +1310,7 @@ export default function Calculadoras({
   const navigate = useNavigate();
   const [showModal, setShowModal] = useState(false);
   const [externalCalc, setExternalCalc] = useState(null); // 'noc-soc-siem' | 'service-desk' | 'outsourcing-impressao' | null
+  const [externalCalcEditing, setExternalCalcEditing] = useState(false); // aberta via "Editar" em Propostas Salvas
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showCotacaoModal, setShowCotacaoModal] = useState(false); // NOVO: Modal de seleção de cotações
   const [cotacoesDisponiveis, setCotacoesDisponiveis] = useState([]); // NOVO: Lista de cotações
@@ -3867,104 +3869,22 @@ export default function Calculadoras({
           </div>
         ) : null}
 
-        <section className="crm-panel p-4 md:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-lg md:text-xl font-bold text-[var(--crm-ink)]">Propostas Salvas</h3>
-              <p className="text-sm text-[var(--crm-muted)]">
-                {savedProposals.length > 0
-                  ? `${savedProposals.length} proposta(s) registrada(s) pelas calculadoras`
-                  : 'Nenhuma proposta salva ainda'}
-              </p>
-            </div>
-          </div>
-
-          {savedProposals.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[var(--crm-border)] p-6 text-center text-[var(--crm-muted)]">
-              Salve uma proposta em Venda, Locação ou Serviços para ela aparecer aqui.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {savedProposals.map((proposal) => (
-                <div
-                  key={proposal.id}
-                  className="crm-card grid gap-4 p-4 lg:grid-cols-[minmax(220px,1fr)_180px_minmax(360px,auto)] lg:items-center"
-                >
-                  <div className="min-w-0 space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-lg font-semibold text-cyan-700 dark:text-cyan-100">{proposal.number}</span>
-                      <span className="rounded border border-cyan-300/30 bg-gradient-to-br from-cyan-500/15 via-teal-500/10 to-emerald-500/15 px-2 py-1 text-xs text-cyan-700 dark:text-cyan-100">
-                        {proposal.calculatorLabel || '-'}
-                      </span>
-                    </div>
-                    <p className="text-sm text-[var(--crm-ink)]">
-                      {proposal?.client?.companyName || 'Sem empresa'} · {proposal?.client?.contactName || 'Sem contato'}
-                    </p>
-                    <p className="text-xs text-[var(--crm-muted)]">
-                      Atualizada em {formatDateTime(proposal.updatedAt)}
-                    </p>
-                  </div>
-
-                  <div className="crm-panel-muted px-4 py-3 lg:text-right">
-                    <div>
-                      <p className="text-xs text-[var(--crm-muted)] uppercase">Preço Final</p>
-                      <p className="text-lg font-semibold text-[var(--crm-ink)]">
-                        {formatCurrency(toNumber(proposal?.result?.finalPrice, 0))}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-                    <button
-                      type="button"
-                      onClick={() => handleGenerateProposalPdf(proposal)}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 text-sm font-semibold text-emerald-700 dark:text-emerald-100 hover:bg-emerald-500/25"
-                    >
-                      <FileText className="w-4 h-4" />
-                      PDF
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openProposalPreview(proposal)}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-3 text-sm font-semibold text-indigo-700 dark:text-indigo-100 hover:bg-indigo-500/25"
-                    >
-                      <Eye className="w-4 h-4" />
-                      Ver
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openProposal(proposal, { keepModalOpen: true })}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-3 text-sm font-semibold text-cyan-700 dark:text-cyan-100 hover:bg-cyan-500/25"
-                    >
-                      <FolderOpen className="w-4 h-4" />
-                      Abrir
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openProposal(proposal, { keepModalOpen: true })}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-cyan-300/40 bg-gradient-to-br from-cyan-500/20 via-teal-500/10 to-emerald-500/20 px-3 text-sm font-semibold text-cyan-700 dark:text-cyan-100 shadow-inner shadow-cyan-300/10 hover:border-cyan-200/60 dark:hover:border-cyan-800/60 hover:from-cyan-500/25 hover:to-emerald-500/25"
-                    >
-                      <Pencil className="w-4 h-4" />
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!window.confirm(`Excluir a proposta ${proposal.number}?`)) return;
-                        persistSavedProposals(savedProposals.filter(p => p.id !== proposal.id));
-                        if (activeProposalId === proposal.id) setActiveProposalId(null);
-                      }}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-red-400/40 bg-red-500/15 px-3 text-sm font-semibold text-red-700 dark:text-red-100 hover:bg-red-500/25"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      Excluir
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+        <SavedProposalsPanel
+          crmProposals={savedProposals}
+          refreshKey={externalCalc}
+          onViewCrm={(proposal) => openProposalPreview(proposal)}
+          onPrintCrm={(proposal) => handleGenerateProposalPdf(proposal)}
+          onEditCrm={(proposal) => openProposal(proposal, { keepModalOpen: true })}
+          onDeleteCrm={(proposal) => {
+            if (!window.confirm(`Excluir a proposta ${proposal.number}?`)) return;
+            persistSavedProposals(savedProposals.filter(p => p.id !== proposal.id));
+            if (activeProposalId === proposal.id) setActiveProposalId(null);
+          }}
+          onOpenCalculator={(calculatorId) => {
+            setExternalCalcEditing(true);
+            setExternalCalc(calculatorId);
+          }}
+        />
       </div>
 
       <Modal
@@ -5622,12 +5542,12 @@ export default function Calculadoras({
 
       <Modal
         isOpen={externalCalc !== null}
-        onClose={() => setExternalCalc(null)}
+        onClose={() => { setExternalCalc(null); setExternalCalcEditing(false); }}
         title={calculadorasExternas.find((calc) => calc.id === externalCalc)?.title || 'Calculadora'}
         size="full"
         fullBleed
         backLabel="Voltar"
-        onBack={() => setExternalCalc(null)}
+        onBack={() => { setExternalCalc(null); setExternalCalcEditing(false); }}
         showCloseButton={false}
         closeOnOverlayClick={false}
         backgroundColor="dark"
@@ -5641,7 +5561,7 @@ export default function Calculadoras({
               Carregando calculadora...
             </div>
           )}>
-            {externalCalc && externalCalc !== 'service-desk' ? (
+            {externalCalc && externalCalc !== 'service-desk' && !externalCalcEditing ? (
               <div className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6">
                 {externalCalc === 'noc-soc-siem' ? <ManagedSecurityQuickEstimate /> : null}
                 {externalCalc === 'outsourcing-impressao' ? <PrintQuickEstimate /> : null}

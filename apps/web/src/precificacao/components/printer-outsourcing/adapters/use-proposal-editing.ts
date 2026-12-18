@@ -130,10 +130,14 @@ export function useProposalEditing() {
         if (idx >= 0) {
           quotes[idx] = {
             ...quotes[idx],
-            clientName: newClientData.companyName,
+            clientName: newClientData.companyName || quotes[idx].clientName,
             totalPrice: newProposalData.totalAnnual,
+            updatedAt: new Date().toISOString(),
             technicalSpecs: {
               ...(quotes[idx].technicalSpecs || {}),
+              custoMensalTotal: newProposalData.totalMonthly,
+              monthlyPrice: newProposalData.totalMonthly,
+              volumeTotalMensal: newProposalData.totalVolume,
               equipments: newProposalData.equipments.map((e) => ({
                 id: e.id,
                 modelo: e.model,

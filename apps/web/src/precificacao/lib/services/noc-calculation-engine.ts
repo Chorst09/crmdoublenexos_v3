@@ -59,11 +59,10 @@ export class NOCCalculationEngine {
     const finalMonthlyPrice = useMarketFloor ? Math.max(priceWithTaxes, marketSuggestedMonthly) : priceWithTaxes;
     const finalAnnualPrice = finalMonthlyPrice * 12;
 
-    // Métricas
+    // Métricas (rentabilidade líquida: desconta os impostos sobre o faturamento)
+    const taxesOnRevenue = finalMonthlyPrice * Math.min(0.95, Math.max(0, totalTaxRate));
     const roi = this.calculateROI(finalAnnualPrice - taxesOnRevenue * 12, annualTotalCost);
     const paybackMonths = this.calculatePayback(monthlyTotalCost, finalMonthlyPrice - taxesOnRevenue);
-    // Rentabilidade líquida: desconta os impostos sobre o faturamento (antes eram contados como lucro).
-    const taxesOnRevenue = finalMonthlyPrice * Math.min(0.95, Math.max(0, totalTaxRate));
     const profitability = finalMonthlyPrice > 0
       ? ((finalMonthlyPrice - taxesOnRevenue - monthlyTotalCost) / finalMonthlyPrice) * 100
       : 0;

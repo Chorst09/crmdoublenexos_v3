@@ -18,6 +18,7 @@ import {
 
 // Navigation Components
 import { ValidationTransition } from './navigation/ValidationTransition';
+import { takeProposalEditRequest } from '@/lib/services/saved-proposals-hub';
 import { useServiceDeskNavigation } from '@/hooks/use-service-desk-navigation';
 
 // Performance optimizations
@@ -803,6 +804,17 @@ export function ServiceDeskPricingSystem({
   const editProposal = useCallback((proposal: ServiceDeskSavedProposal) => {
     loadIntoWizard(restoreProposalData(proposal), proposal.id);
   }, [loadIntoWizard]);
+
+  // Pedido de edição vindo da pasta "Propostas Salvas" (Calculadoras)
+  useEffect(() => {
+    const requestedId = takeProposalEditRequest('service-desk');
+    if (!requestedId) return;
+    const record = listServiceDeskProposals().find(p => p.id === requestedId);
+    if (!record) return;
+    dataInitializedRef.current = true;
+    editProposal(record);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const removeProposal = useCallback((proposal: ServiceDeskSavedProposal) => {
     if (typeof window !== 'undefined' && !window.confirm(`Excluir a proposta ${proposal.number} (${proposal.projectName})? Essa ação não pode ser desfeita.`)) return;
