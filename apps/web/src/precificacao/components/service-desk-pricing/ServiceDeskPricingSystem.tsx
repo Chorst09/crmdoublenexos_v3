@@ -185,6 +185,9 @@ const TAB_CONFIG = [
 const WIZARD_STEPS = TAB_CONFIG;
 
 const SERVICE_DESK_VIEW_KEY = 'sd-pricing-view';
+const DEFAULT_TAX_REGION = 'Paraná - PR';
+/** Etapas que já mostram os próprios erros de validação (evita mensagem repetida). */
+const STEPS_WITH_OWN_ALERTS = new Set(['data', 'team', 'scale', 'taxes', 'variables', 'other-costs', 'budget', 'result', 'negotiation', 'final-analysis']);
 const SERVICE_DESK_EDITING_KEY = 'sd-pricing-editing-proposal';
 
 function readStoredView(): 'list' | 'wizard' {
@@ -750,7 +753,8 @@ export function ServiceDeskPricingSystem({
     // Impostos: sugere a região a partir do endereço do cliente.
     if (nextStep.id === 'taxes' && !dataRef.current.taxes?.region) {
       const address = dataRef.current.project?.client?.address || {};
-      const region = [address.city, address.state].filter(Boolean).join(', ');
+      // Sem endereço do cliente, usa a UF de origem da empresa (tabela de ICMS do CRM é do PR).
+      const region = [address.city, address.state].filter(Boolean).join(', ') || DEFAULT_TAX_REGION;
       if (region) {
         const updated = dataManager.updateTabData(dataRef.current, 'taxes', { ...dataRef.current.taxes, region });
         dataRef.current = updated;
@@ -1025,7 +1029,7 @@ export function ServiceDeskPricingSystem({
         </div>
       </div>
 
-      {currentErrors.length > 0 ? (
+      {currentErrors.length > 0 && !STEPS_WITH_OWN_ALERTS.has(currentStep.id) ? (
         <Alert variant="destructive">
           <AlertDescription>
             Falta preencher: {currentErrors.map((error) => error.message).join(' · ')}

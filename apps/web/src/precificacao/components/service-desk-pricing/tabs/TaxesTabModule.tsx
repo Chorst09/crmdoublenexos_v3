@@ -522,12 +522,13 @@ export function TaxesTabModule({ data, onUpdate, onAutoSave, validation, isLoadi
       </div>
 
       {/* Validation alerts */}
-      {taxValidation && taxValidation.errors.length > 0 && (
+      {taxValidation && taxValidation.errors.filter((error: any) => error.field !== 'region').length > 0 && (
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
           <AlertDescription>
             <div className="space-y-1">
-              {taxValidation.errors.map((error: any, index: number) => (
+              {/* A região já aparece no alerta de validação da etapa abaixo. */}
+              {taxValidation.errors.filter((error: any) => error.field !== 'region').map((error: any, index: number) => (
                 <div key={index}>{error.message}</div>
               ))}
             </div>

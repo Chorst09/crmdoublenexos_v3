@@ -32,6 +32,15 @@ export interface DataTabModuleProps {
   onDimensionTeam?: (projectData: ProjectData, dimensionedTeam: any[], generatedSchedules?: any[]) => void;
 }
 
+/** Configuração inicial aplicada ao escolher o tipo do projeto. */
+const PROJECT_TYPE_PRESETS: Record<string, { hint: string; values?: { coverageType: CoverageType; n1Distribution: number; tmaMinutes: number } }> = {
+  [ServiceType.BASIC]: { hint: 'Atendimento N1 em horário comercial (8x5), 90% resolvido no N1, TMA 8 min.', values: { coverageType: CoverageType.BUSINESS_HOURS, n1Distribution: 90, tmaMinutes: 8 } },
+  [ServiceType.STANDARD]: { hint: 'Balcão N1/N2 em horário comercial (8x5), 80% no N1, TMA 10 min.', values: { coverageType: CoverageType.BUSINESS_HOURS, n1Distribution: 80, tmaMinutes: 10 } },
+  [ServiceType.PREMIUM]: { hint: 'Service Desk N1/N2/N3 em horário estendido (12x5), 70% no N1, TMA 15 min.', values: { coverageType: CoverageType.EXTENDED_HOURS, n1Distribution: 70, tmaMinutes: 15 } },
+  [ServiceType.ENTERPRISE]: { hint: 'Operação 24x7 com N1/N2/N3, líder e coordenação, 65% no N1, TMA 15 min.', values: { coverageType: CoverageType.FULL_TIME, n1Distribution: 65, tmaMinutes: 15 } },
+  [ServiceType.CUSTOM]: { hint: 'Personalizado: ajuste cobertura, distribuição e TMA manualmente.' }
+};
+
 export function DataTabModule({ 
   data, 
   onUpdate, 
@@ -211,6 +220,16 @@ export function DataTabModule({
     });
     setHasChanges(true);
   }, [calculateMonthlyCalls]);
+
+  // Tipo do projeto: aplica uma configuração inicial de cobertura, distribuição N1 e TMA.
+  const handleProjectTypeChange = useCallback((type: ServiceType) => {
+    handleFieldChange('serviceType', type);
+    const preset = PROJECT_TYPE_PRESETS[type];
+    if (!preset?.values) return;
+    handleFieldChange('dimensioning.coverageType', preset.values.coverageType);
+    handleFieldChange('dimensioning.n1Distribution', preset.values.n1Distribution);
+    handleFieldChange('dimensioning.tmaMinutes', preset.values.tmaMinutes);
+  }, [handleFieldChange]);
 
   const toggleAdditionalService = useCallback((serviceField: 'needsSoftware' | 'needs0800' | 'needsDirectCall' | 'needsInfrastructure') => {
     const currentValue = !!localData.additionalServices?.[serviceField];
@@ -754,21 +773,24 @@ export function DataTabModule({
               <div className="space-y-2">
                 <Label htmlFor="project-type">Tipo do Projeto</Label>
                 <Select
-                  value={localData.serviceType || 'STANDARD'}
-                  onValueChange={(value) => handleFieldChange('serviceType', value as ServiceType)}
+                  value={String(localData.serviceType || ServiceType.STANDARD).toLowerCase()}
+                  onValueChange={(value) => handleProjectTypeChange(value as ServiceType)}
                   disabled={isLoading}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Balcão de atendimento" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="BASIC">Suporte Básico</SelectItem>
-                    <SelectItem value="STANDARD">Balcão de atendimento</SelectItem>
-                    <SelectItem value="PREMIUM">Service Desk Avançado</SelectItem>
-                    <SelectItem value="ENTERPRISE">Enterprise</SelectItem>
-                    <SelectItem value="CUSTOM">Personalizado</SelectItem>
+                    <SelectItem value={ServiceType.BASIC}>Suporte Básico</SelectItem>
+                    <SelectItem value={ServiceType.STANDARD}>Balcão de atendimento</SelectItem>
+                    <SelectItem value={ServiceType.PREMIUM}>Service Desk Avançado</SelectItem>
+                    <SelectItem value={ServiceType.ENTERPRISE}>Enterprise</SelectItem>
+                    <SelectItem value={ServiceType.CUSTOM}>Personalizado</SelectItem>
                   </SelectContent>
                 </Select>
+                <p className="text-xs text-muted-foreground">
+                  {PROJECT_TYPE_PRESETS[String(localData.serviceType || ServiceType.STANDARD).toLowerCase()]?.hint}
+                </p>
               </div>
             </div>
 

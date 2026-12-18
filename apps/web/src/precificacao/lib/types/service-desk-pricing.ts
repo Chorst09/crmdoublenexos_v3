@@ -463,6 +463,11 @@ export interface TeamMemberNew {
   workload?: number;
   skills?: string[];
   costPerHour?: number;
+  /** Horário de atendimento do funcionário/grupo (HH:MM). */
+  shiftStart?: string;
+  shiftEnd?: string;
+  /** Dias de trabalho: seg-sex, seg-sab, todos ou escala 12x36. */
+  workDays?: 'seg-sex' | 'seg-sab' | 'todos' | '12x36';
   // Legacy fields for backward compatibility
   name?: string;
   startDate?: Date;
