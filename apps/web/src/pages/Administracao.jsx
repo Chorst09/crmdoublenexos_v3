@@ -173,6 +173,7 @@ const SETTINGS_TABS = [
   { id: 'backup', label: 'Backup', icon: '💾' },
   { id: 'restaurar_backup', label: 'Restaurar Backup', icon: '♻️', adminOnly: true },
   { id: 'usuarios_acessos', label: 'Usuários e Acessos', icon: '👥' },
+  { id: 'integracoes_api', label: 'API de Integrações', icon: '🔌', adminOnly: true },
   { id: 'gestao_empresas', label: 'Gestão de Empresas', icon: '🏛️', masterOnly: true, adminRouteOnly: true },
   { id: 'licenciamento', label: 'Administração de Licenças', icon: '🛡️', masterOnly: true, adminRouteOnly: true }
 ];
@@ -1201,6 +1202,13 @@ export default function Administracao() {
       setRoutineRestoring('');
     }
   }, [fetchRoutineStatus]);
+
+  useEffect(() => {
+    if (activeTab === 'integracoes_api') {
+      loadIntegrationPartners();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   useEffect(() => {
     if (activeTab === 'backup') {
@@ -3433,7 +3441,7 @@ export default function Administracao() {
                 rel="noreferrer"
                 className="inline-flex items-center justify-center bg-blue-600 text-white px-3 py-2 rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium"
               >
-                OpenAPI / Swagger
+                Documentação da API
               </a>
             </div>
 
@@ -3475,7 +3483,16 @@ export default function Administracao() {
           )}
 
           <div className="crm-card rounded-2xl p-6">
-            <h3 className="text-base font-semibold text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)] mb-3">Parceiros OAuth2</h3>
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h3 className="text-base font-semibold text-[rgb(var(--crm-ink-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)]">Parceiros OAuth2</h3>
+              <button
+                type="button"
+                onClick={openNewPartner}
+                className="inline-flex items-center justify-center bg-blue-600 text-white px-3 py-2 rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium"
+              >
+                + Novo parceiro
+              </button>
+            </div>
 
             {loadingPartners ? (
               <div className="text-sm text-[rgb(var(--crm-muted-rgb)_/_1)] dark:text-[rgb(var(--crm-ink-rgb)_/_1)]">Carregando parceiros...</div>

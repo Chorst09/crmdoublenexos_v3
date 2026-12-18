@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Activity,
   AlertCircle,
@@ -302,6 +303,66 @@ function PlatformCard({ platform, config, onSave, onTest }) {
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
+const getSessionRole = () => {
+  try {
+    const u = JSON.parse(localStorage.getItem('user') || 'null');
+    return String(u?.actualRole || u?.role || '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+};
+
+// Atalho para a API pública (Configurações › API de Integrações), onde ficam
+// as credenciais dos sistemas externos e a documentação.
+function PublicApiShortcut() {
+  const navigate = useNavigate();
+  const role = getSessionRole();
+  const canManage = role === 'ADMIN' || role === 'MASTER';
+
+  return (
+    <div className="crm-card flex flex-col gap-3 rounded-2xl border border-[var(--crm-border)] p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-start gap-3">
+        <div className="rounded-xl bg-blue-500/10 p-2.5 text-blue-600 dark:text-blue-400">
+          <Key className="h-5 w-5" />
+        </div>
+        <div>
+          <p className="text-sm font-semibold text-[var(--crm-ink)]">API pública do NexosCRM</p>
+          <p className="mt-0.5 text-xs text-[var(--crm-muted)]">
+            Para outros sistemas (ERP, BI, portais, automações) se conectarem ao CRM: cadastre o parceiro,
+            gere as credenciais e consulte a documentação da API.
+          </p>
+          {!canManage && (
+            <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+              Somente administradores podem cadastrar parceiros da API.
+            </p>
+          )}
+        </div>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <a
+          href={API_ENDPOINTS.integration.docs}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--crm-border)] px-3 py-2 text-sm font-medium text-[var(--crm-ink)] hover:bg-[var(--crm-surface)]"
+        >
+          <ExternalLink className="h-4 w-4" />
+          Documentação
+        </a>
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => navigate('/configuracoes?tab=integracoes_api')}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            Gerenciar API
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function Integracoes() {
   const [activeTab, setActiveTab] = useState('crm');
   const [integracoes, setIntegracoes] = useState([]);
@@ -495,6 +556,8 @@ export default function Integracoes() {
         breadcrumbs={['Home', 'Automação / Integrações', 'Integrações']}
         actions={activeTab === 'custom' ? [{ label: 'Nova Integração', onClick: () => openCustomForm(), icon: Plus, variant: 'primary' }] : []}
       />
+
+      <PublicApiShortcut />
 
       {/* KPIs */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
