@@ -1,5 +1,5 @@
 
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -52,6 +52,9 @@ export interface TeamMemberNew {
   role?: string;
   salary?: number;
   workload?: number;
+  shiftStart?: string;
+  shiftEnd?: string;
+  workDays?: 'seg-sex' | 'seg-sab' | 'todos' | '12x36';
   // Legacy fields for backward compatibility
   name?: string;
   startDate?: Date;
@@ -95,6 +98,140 @@ const isCoordinatorPosition = (position?: JobPosition) => {
   return position?.id === 'pos-5' || name.includes('coordenador') || name.includes('gerente') || level.includes('gestao');
 };
 
+type WorkDays = NonNullable<TeamMemberNew['workDays']>;
+
+interface MemberForm {
+  jobPositionId: string;
+  quantity: number;
+  workingHours: 8 | 6;
+  notes: string;
+  name: string;
+  shiftStart: string;
+  shiftEnd: string;
+  workDays: WorkDays;
+}
+
+const WORK_DAYS_OPTIONS: Array<{ value: WorkDays; label: string; days: number[] }> = [
+  { value: 'seg-sex', label: 'Segunda a sexta', days: [1, 2, 3, 4, 5] },
+  { value: 'seg-sab', label: 'Segunda a sábado', days: [1, 2, 3, 4, 5, 6] },
+  { value: 'todos', label: 'Todos os dias', days: [0, 1, 2, 3, 4, 5, 6] },
+  { value: '12x36', label: 'Escala 12x36 (todos os dias, em revezamento)', days: [0, 1, 2, 3, 4, 5, 6] }
+];
+
+/** Cargos de atalho no formulário (ids semeados em use-job-positions). */
+const QUICK_LEVELS: Array<{ label: string; positionId: string; match: (p: JobPosition) => boolean }> = [
+  { label: 'N1', positionId: 'pos-1', match: (p) => p.level === 'N1' },
+  { label: 'N2', positionId: 'pos-2', match: (p) => p.level === 'N2' },
+  { label: 'N3', positionId: 'pos-3', match: (p) => p.level === 'N3' },
+  { label: 'Líder', positionId: 'pos-4', match: (p) => /lider|líder|supervisor/i.test(`${p.name} ${p.level || ''}`) },
+  { label: 'Coordenador', positionId: 'pos-5', match: (p) => /coordenador|gerente|gest/i.test(`${p.name} ${p.level || ''}`) }
+];
+
+const coverageLabel = (coverage?: string) => {
+  switch (coverage) {
+    case CoverageType.FULL_TIME:
+    case 'FULL_TIME':
+      return '24x7';
+    case CoverageType.EXTENDED_HOURS:
+    case 'EXTENDED_HOURS':
+      return '12x5';
+    case CoverageType.BUSINESS_HOURS:
+    case 'BUSINESS_HOURS':
+      return '8x5';
+    default:
+      return coverage || '—';
+  }
+};
+
+/** Horário padrão do formulário conforme a cobertura escolhida em Dados. */
+function emptyMemberForm(fullData?: any): MemberForm {
+  const label = coverageLabel(fullData?.project?.dimensioning?.coverageType);
+  const byCoverage: Record<string, Pick<MemberForm, 'shiftStart' | 'shiftEnd' | 'workDays'>> = {
+    '24x7': { shiftStart: '07:00', shiftEnd: '19:00', workDays: '12x36' },
+    '12x5': { shiftStart: '07:00', shiftEnd: '19:00', workDays: 'seg-sex' },
+    '8x5': { shiftStart: '08:00', shiftEnd: '18:00', workDays: 'seg-sex' }
+  };
+  return {
+    jobPositionId: '',
+    quantity: 1,
+    workingHours: 8,
+    notes: '',
+    name: '',
+    ...(byCoverage[label] || byCoverage['8x5'])
+  };
+}
+
+const toMinutes = (time: string) => {
+  const [h, m] = (time || '00:00').split(':').map((part) => Number(part) || 0);
+  return h * 60 + m;
+};
+
+/** Fração do turno entre 22h e 5h (adicional noturno de 20%, art. 73 da CLT). */
+function nightFraction(start: string, end: string) {
+  const s = toMinutes(start);
+  let e = toMinutes(end);
+  if (e <= s) e += 24 * 60;
+  let night = 0;
+  for (let t = s; t < e; t += 15) {
+    const minuteOfDay = t % (24 * 60);
+    if (minuteOfDay >= 22 * 60 || minuteOfDay < 5 * 60) night += 15;
+  }
+  return e > s ? night / (e - s) : 0;
+}
+
+/**
+ * Monta a escala a partir do horário de cada funcionário/grupo da equipe:
+ * um turno por combinação de horário e dias.
+ */
+function buildSchedulesFromMembers(team: TeamMemberNew[], positions: JobPosition[]) {
+  const groups = new Map<string, { start: string; end: string; workDays: WorkDays; members: string[] }>();
+  team.forEach((member) => {
+    if (!member.shiftStart || !member.shiftEnd) return;
+    const workDays = member.workDays || 'seg-sex';
+    const key = `${member.shiftStart}-${member.shiftEnd}-${workDays}`;
+    const group = groups.get(key) || { start: member.shiftStart, end: member.shiftEnd, workDays, members: [] };
+    // 12x36: metade do grupo trabalha em cada dia (revezamento).
+    const onDuty = workDays === '12x36' ? Math.ceil((member.quantity || 1) / 2) : (member.quantity || 1);
+    for (let i = 0; i < onDuty; i++) group.members.push(`${member.id}-${i}`);
+    groups.set(key, group);
+  });
+  if (groups.size === 0) return [];
+
+  const now = Date.now();
+  const shifts = [...groups.values()].map((group, index) => {
+    const night = nightFraction(group.start, group.end);
+    const daysLabel = WORK_DAYS_OPTIONS.find((option) => option.value === group.workDays)?.label || '';
+    return {
+      id: `shift-${now}-${index + 1}`,
+      name: `${group.start}–${group.end} · ${daysLabel}`,
+      startTime: group.start,
+      endTime: group.end,
+      daysOfWeek: WORK_DAYS_OPTIONS.find((option) => option.value === group.workDays)?.days || [1, 2, 3, 4, 5],
+      teamMembers: group.members,
+      isSpecialShift: night > 0,
+      multiplier: Number((1 + 0.2 * night).toFixed(4))
+    };
+  });
+  const totalStaff = shifts.reduce((sum, shift) => sum + shift.teamMembers.length, 0);
+  return [{
+    id: `schedule-${now}`,
+    name: 'Escala pelos horários da equipe',
+    shifts,
+    coverage: {
+      minimumStaff: Math.max(1, Math.floor(totalStaff * 0.6)),
+      preferredStaff: totalStaff,
+      skillRequirements: [],
+      availabilityHours: shifts.map((shift) => ({
+        startTime: shift.startTime,
+        endTime: shift.endTime,
+        daysOfWeek: shift.daysOfWeek,
+        priority: 'high'
+      }))
+    },
+    specialRates: []
+  }];
+}
+
 export function TeamTabModuleNew({ 
   data: teamProp, 
   onUpdate, 
@@ -111,12 +248,8 @@ export function TeamTabModuleNew({
   const [isAddingMember, setIsAddingMember] = useState(false);
   const [editingMember, setEditingMember] = useState<TeamMemberNew | null>(null);
   
-  const [memberForm, setMemberForm] = useState({
-    jobPositionId: '',
-    quantity: 1,
-    workingHours: 8 as 8 | 6,
-    notes: ''
-  });
+  const [memberForm, setMemberForm] = useState<MemberForm>(() => emptyMemberForm(fullData));
+  const formRef = useRef<HTMLDivElement | null>(null);
 
   const {
     jobPositions,
@@ -127,12 +260,8 @@ export function TeamTabModuleNew({
   const handleAddMember = () => {
     setIsAddingMember(true);
     setEditingMember(null);
-    setMemberForm({
-      jobPositionId: '',
-      quantity: 1,
-      workingHours: 8,
-      notes: ''
-    });
+    setMemberForm(emptyMemberForm(fullData));
+    requestAnimationFrame(() => formRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
   };
 
   const enrichTeamMembers = useCallback((members: TeamMemberNew[]): TeamMemberNew[] => {
@@ -158,12 +287,18 @@ export function TeamTabModuleNew({
   const handleEditMember = (member: TeamMemberNew) => {
     setEditingMember(member);
     setIsAddingMember(false);
+    const defaults = emptyMemberForm(fullData);
     setMemberForm({
       jobPositionId: member.jobPositionId,
       quantity: member.quantity,
       workingHours: member.workingHours,
-      notes: member.notes || ''
+      notes: member.notes || '',
+      name: member.name || '',
+      shiftStart: member.shiftStart || defaults.shiftStart,
+      shiftEnd: member.shiftEnd || defaults.shiftEnd,
+      workDays: member.workDays || defaults.workDays
     });
+    requestAnimationFrame(() => formRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
   };
 
   const handleSaveMember = () => {
@@ -171,35 +306,35 @@ export function TeamTabModuleNew({
       return;
     }
 
+    const position = jobPositions.find(p => p.id === memberForm.jobPositionId);
     const memberData: TeamMemberNew = {
+      ...(editingMember || {}),
       id: editingMember?.id || `member-${Date.now()}`,
       jobPositionId: memberForm.jobPositionId,
       quantity: memberForm.quantity,
       workingHours: memberForm.workingHours,
       isActive: true,
-      notes: memberForm.notes || undefined
+      notes: memberForm.notes || undefined,
+      name: memberForm.name.trim() || undefined,
+      shiftStart: memberForm.shiftStart,
+      shiftEnd: memberForm.shiftEnd,
+      workDays: memberForm.workDays,
+      // Cargo trocado na edição: o salário volta a vir do cargo.
+      ...(editingMember && editingMember.jobPositionId !== memberForm.jobPositionId ? { salary: undefined, role: position?.name } : {})
     };
 
-    if (editingMember) {
-      // Update existing member
-      const updatedTeam = team.map(member => 
-        member.id === editingMember.id ? memberData : member
-      );
-      onUpdate(enrichTeamMembers(updatedTeam));
-    } else {
-      // Add new member
-      onUpdate(enrichTeamMembers([...team, memberData]));
-    }
+    const updatedTeam = editingMember
+      ? team.map(member => (member.id === editingMember.id ? memberData : member))
+      : [...team, memberData];
+    const enriched = enrichTeamMembers(updatedTeam);
+    onUpdate(enriched);
+    // A escala passa a seguir os horários cadastrados da equipe.
+    onUpdateSchedule?.(buildSchedulesFromMembers(enriched, jobPositions));
 
     // Reset form
     setIsAddingMember(false);
     setEditingMember(null);
-    setMemberForm({
-      jobPositionId: '',
-      quantity: 1,
-      workingHours: 8,
-      notes: ''
-    });
+    setMemberForm(emptyMemberForm(fullData));
   };
 
   const handleDeleteMember = (memberId: string) => {
@@ -212,12 +347,7 @@ export function TeamTabModuleNew({
   const handleCancel = () => {
     setIsAddingMember(false);
     setEditingMember(null);
-    setMemberForm({
-      jobPositionId: '',
-      quantity: 1,
-      workingHours: 8,
-      notes: ''
-    });
+    setMemberForm(emptyMemberForm(fullData));
   };
 
   // Função para gerar escala básica automaticamente
@@ -643,7 +773,9 @@ export function TeamTabModuleNew({
             <div className="flex items-center space-x-2">
               <Badge variant="outline" className="flex items-center space-x-1">
                 <Users className="h-3 w-3" />
-                <span>{team.length} membros</span>
+                <span>
+                  {team.reduce((sum, member) => sum + (member.quantity || 0), 0)} pessoas
+                </span>
               </Badge>
               <Badge variant="outline" className="flex items-center space-x-1">
                 <DollarSign className="h-3 w-3" />
@@ -696,40 +828,69 @@ export function TeamTabModuleNew({
         <TabsContent value="team" className="space-y-6">
           {/* Add/Edit Member Form */}
           {(isAddingMember || editingMember) && (
-            <Card>
+            <Card ref={formRef} className="scroll-mt-4">
               <CardHeader>
                 <CardTitle>
-                  {editingMember ? 'Editar Cargo' : 'Adicionar Cargo'}
+                  {editingMember ? 'Editar funcionário' : 'Adicionar funcionário'}
                 </CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Cadastre uma pessoa ou um grupo com o mesmo cargo e horário. A escala é montada com esses horários.
+                </p>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="job-position">Cargo *</Label>
-                    <Select
-                      value={memberForm.jobPositionId}
-                      onValueChange={(value) => setMemberForm(prev => ({ ...prev, jobPositionId: value }))}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Selecione o cargo" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {jobPositions.map((position) => (
-                          <SelectItem key={position.id} value={position.id}>
-                            <div className="flex items-center space-x-2">
-                              <span>{position.name}</span>
-                              {position.level && (
-                                <Badge className={getLevelColor(position.level)} variant="secondary">
-                                  {position.level}
-                                </Badge>
-                              )}
-                            </div>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+              <CardContent className="space-y-5">
+                <div className="space-y-2">
+                  <Label>Cargo *</Label>
+                  <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Cargo">
+                    {QUICK_LEVELS.map((level) => {
+                      const position = jobPositions.find((p) => p.id === level.positionId) || jobPositions.find(level.match);
+                      if (!position) return null;
+                      const selected = memberForm.jobPositionId === position.id;
+                      return (
+                        <button
+                          key={level.label}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => setMemberForm(prev => ({ ...prev, jobPositionId: position.id }))}
+                          className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                            selected
+                              ? 'border-[var(--crm-accent)] bg-[var(--crm-accent-soft)] text-[var(--crm-ink)]'
+                              : 'border-[var(--crm-border)] text-[var(--crm-muted)] hover:text-[var(--crm-ink)]'
+                          }`}
+                        >
+                          {level.label}
+                          <span className="ml-1.5 text-xs font-normal opacity-80">{formatCurrency(position.salary8h)}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                  
+                  <Select
+                    value={memberForm.jobPositionId}
+                    onValueChange={(value) => setMemberForm(prev => ({ ...prev, jobPositionId: value }))}
+                  >
+                    <SelectTrigger id="job-position" aria-label="Outros cargos">
+                      <SelectValue placeholder="Ou escolha outro cargo cadastrado" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {jobPositions.map((position) => (
+                        <SelectItem key={position.id} value={position.id}>
+                          {position.name}{position.level ? ` (${position.level})` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="member-name">Nome ou identificação</Label>
+                    <Input
+                      id="member-name"
+                      value={memberForm.name}
+                      onChange={(e) => setMemberForm(prev => ({ ...prev, name: e.target.value }))}
+                      placeholder="Ex.: Ana Souza ou Equipe noturna"
+                    />
+                  </div>
                   <div className="space-y-2">
                     <Label htmlFor="quantity">Quantidade *</Label>
                     <Input
@@ -737,30 +898,73 @@ export function TeamTabModuleNew({
                       type="number"
                       min="1"
                       value={memberForm.quantity}
-                      onChange={(e) => setMemberForm(prev => ({ ...prev, quantity: parseInt(e.target.value) || 1 }))}
-                      placeholder="1"
+                      onChange={(e) => setMemberForm(prev => ({ ...prev, quantity: Math.max(1, parseInt(e.target.value) || 1) }))}
                     />
                   </div>
-
                   <div className="space-y-2">
-                    <Label htmlFor="working-hours">Carga Horária</Label>
+                    <Label htmlFor="working-hours">Jornada diária</Label>
                     <Select
                       value={memberForm.workingHours.toString()}
-                      onValueChange={(value) => setMemberForm(prev => ({ 
-                        ...prev, 
-                        workingHours: parseInt(value) as 8 | 6 
+                      onValueChange={(value) => setMemberForm(prev => ({
+                        ...prev,
+                        workingHours: parseInt(value) as 8 | 6
                       }))}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger id="working-hours">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="8">8 horas</SelectItem>
-                        <SelectItem value="6">6 horas</SelectItem>
+                        <SelectItem value="8">8 horas (44h/semana)</SelectItem>
+                        <SelectItem value="6">6 horas (36h/semana)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
                 </div>
+
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium">Horário de atendimento</legend>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    <div className="space-y-2">
+                      <Label htmlFor="shift-start">Início</Label>
+                      <Input
+                        id="shift-start"
+                        type="time"
+                        value={memberForm.shiftStart}
+                        onChange={(e) => setMemberForm(prev => ({ ...prev, shiftStart: e.target.value }))}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="shift-end">Fim</Label>
+                      <Input
+                        id="shift-end"
+                        type="time"
+                        value={memberForm.shiftEnd}
+                        onChange={(e) => setMemberForm(prev => ({ ...prev, shiftEnd: e.target.value }))}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="work-days">Dias</Label>
+                      <Select
+                        value={memberForm.workDays}
+                        onValueChange={(value) => setMemberForm(prev => ({ ...prev, workDays: value as WorkDays }))}
+                      >
+                        <SelectTrigger id="work-days">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {WORK_DAYS_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  {nightFraction(memberForm.shiftStart, memberForm.shiftEnd) > 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      Turno com horas entre 22h e 5h: o custo inclui adicional noturno de 20% sobre essas horas.
+                    </p>
+                  ) : null}
+                </fieldset>
 
                 <div className="space-y-2">
                   <Label htmlFor="notes">Observações</Label>
@@ -772,12 +976,12 @@ export function TeamTabModuleNew({
                   />
                 </div>
 
-                <div className="flex items-center space-x-2">
-                  <Button onClick={handleSaveMember} className="flex items-center space-x-2">
+                <div className="flex items-center gap-2">
+                  <Button onClick={handleSaveMember} disabled={!memberForm.jobPositionId} className="flex items-center gap-2">
                     <Save className="h-4 w-4" />
-                    <span>Salvar</span>
+                    <span>{editingMember ? 'Salvar alterações' : 'Adicionar à equipe'}</span>
                   </Button>
-                  <Button variant="outline" onClick={handleCancel} className="flex items-center space-x-2">
+                  <Button variant="outline" onClick={handleCancel} className="flex items-center gap-2">
                     <X className="h-4 w-4" />
                     <span>Cancelar</span>
                   </Button>
@@ -814,9 +1018,7 @@ export function TeamTabModuleNew({
                   <div>
                     <p className="font-medium">Cobertura</p>
                     <p className="text-muted-foreground">
-                      {fullData.project.dimensioning.coverageType === 'BUSINESS_HOURS' && '8x5'}
-                      {fullData.project.dimensioning.coverageType === 'EXTENDED_HOURS' && '12x5'}
-                      {fullData.project.dimensioning.coverageType === 'FULL_TIME' && '24x7'}
+                      {coverageLabel(fullData.project.dimensioning.coverageType)}
                     </p>
                   </div>
                 </div>
@@ -841,7 +1043,7 @@ export function TeamTabModuleNew({
                   </Button>
                   <Button onClick={handleAddMember} className="flex items-center space-x-2">
                     <Plus className="h-4 w-4" />
-                    <span>Adicionar Cargo</span>
+                    <span>Adicionar funcionário</span>
                   </Button>
                 </div>
               </div>
@@ -850,9 +1052,9 @@ export function TeamTabModuleNew({
               {team.length === 0 ? (
                 <div className="text-center py-12">
                   <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-semibold mb-2">Nenhum cargo na equipe</h3>
+                  <h3 className="text-lg font-semibold mb-2">Nenhum funcionário na equipe</h3>
                   <p className="text-muted-foreground mb-4">
-                    Use "Dimensionar Equipe" para calcular automaticamente ou adicione cargos manualmente
+                    Use "Dimensionar Equipe" para calcular automaticamente ou cadastre os funcionários (N1, N2, N3, Líder, Coordenador) com o horário de cada um
                   </p>
                   <div className="flex items-center justify-center space-x-2">
                     <Button 
@@ -863,7 +1065,7 @@ export function TeamTabModuleNew({
                       Dimensionar Equipe
                     </Button>
                     <Button variant="outline" onClick={handleAddMember}>
-                      Adicionar Cargo
+                      Adicionar funcionário
                     </Button>
                   </div>
                 </div>
@@ -878,8 +1080,10 @@ export function TeamTabModuleNew({
                     return (
                       <div key={member.id} className="flex items-center justify-between p-4 border rounded-lg">
                         <div className="flex-1">
-                          <div className="flex items-center space-x-3 mb-2">
-                            <h3 className="font-semibold">{position?.name || 'Cargo não encontrado'}</h3>
+                          <div className="flex flex-wrap items-center gap-2 mb-2">
+                            <h3 className="font-semibold">
+                              {member.name ? `${member.name} · ` : ''}{position?.name || 'Cargo não encontrado'}
+                            </h3>
                             <Badge variant="outline">
                               {member.quantity} {member.quantity === 1 ? 'pessoa' : 'pessoas'}
                             </Badge>
@@ -902,6 +1106,17 @@ export function TeamTabModuleNew({
                               <span className="font-semibold text-primary">{formatCurrency(salary * member.quantity)} total</span>
                             </span>
                           </div>
+                          {member.shiftStart && member.shiftEnd ? (
+                            <p className="flex items-center gap-1 text-sm text-muted-foreground">
+                              <Clock className="h-4 w-4" />
+                              {member.shiftStart}–{member.shiftEnd} · {WORK_DAYS_OPTIONS.find((option) => option.value === member.workDays)?.label || 'Segunda a sexta'}
+                            </p>
+                          ) : (
+                            <p className="flex items-center gap-1 text-sm text-muted-foreground">
+                              <Clock className="h-4 w-4" />
+                              Horário pela escala da cobertura ({coverageLabel(fullData?.project?.dimensioning?.coverageType)})
+                            </p>
+                          )}
                           {member.notes && (
                             <p className="text-sm text-muted-foreground mt-1">
                               Obs: {member.notes}
