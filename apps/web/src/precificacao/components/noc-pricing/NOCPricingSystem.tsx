@@ -27,6 +27,7 @@ import type { ClientData } from './proposal-client-types';
 
 // Import services
 import { UnifiedProposalService } from '@/lib/services/unified-proposal-service';
+import { takeProposalEditRequest } from '@/lib/services/saved-proposals-hub';
 import { Quote } from '@/lib/types/base';
 import { QuoteStatus } from '@/lib/types/enums';
 import { useToast } from '@/hooks/use-toast';
@@ -194,6 +195,8 @@ export function NOCPricingSystem({ onBack, proposalClientData, onNavigateToQuote
   const [activeTab, setActiveTab] = useState('project');
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // Proposta aberta a partir de "Propostas Salvas" para edição (unified-proposals id)
+  const [editingProposalId, setEditingProposalId] = useState<string | null>(null);
 
   const dataManager = useMemo(() => new NOCDataManager(), []);
   const validationEngine = useMemo(() => new NOCValidationEngine(), []);
@@ -212,7 +215,16 @@ export function NOCPricingSystem({ onBack, proposalClientData, onNavigateToQuote
     const loadData = async () => {
       try {
         setIsLoading(true);
-        const loadedData = applyServiceMode(await dataManager.loadData(), serviceMode);
+        let loadedData = applyServiceMode(await dataManager.loadData(), serviceMode);
+        const requestedId = takeProposalEditRequest('noc');
+        if (requestedId) {
+          const stored = UnifiedProposalService.getProposalById(requestedId);
+          const storedData = stored?.nocData?.data as NOCPricingData | undefined;
+          if (storedData) {
+            loadedData = applyServiceMode({ ...NOCDataManager.createEmptyData(), ...storedData }, serviceMode);
+            setEditingProposalId(requestedId);
+          }
+        }
         setData(loadedData);
 
         // Valida todas as abas
@@ -322,8 +334,25 @@ export function NOCPricingSystem({ onBack, proposalClientData, onNavigateToQuote
       let proposal: Awaited<ReturnType<typeof UnifiedProposalService.saveNOCProposal>> | null = null;
       let savedInUnifiedProposals = false;
       try {
-        proposal = await UnifiedProposalService.saveNOCProposal(proposalData);
-        savedInUnifiedProposals = true;
+        const existing = editingProposalId ? UnifiedProposalService.getProposalById(editingProposalId) : null;
+        if (existing) {
+          const now = new Date().toISOString();
+          proposal = await UnifiedProposalService.updateProposal(existing.id, {
+            title: proposalData.title || existing.title,
+            client: proposalData.client || existing.client,
+            nocData: {
+              ...(existing.nocData || {}),
+              ...proposalData,
+              id: existing.id,
+              createdAt: existing.createdAt,
+              updatedAt: now,
+              status: existing.nocData?.status || 'draft',
+            },
+          } as any);
+        } else {
+          proposal = await UnifiedProposalService.saveNOCProposal(proposalData);
+        }
+        savedInUnifiedProposals = !!proposal;
       } catch (proposalError) {
         console.error('NOCPricingSystem - Falha ao salvar em Propostas (unified-proposals):', proposalError);
       }
@@ -424,7 +453,7 @@ export function NOCPricingSystem({ onBack, proposalClientData, onNavigateToQuote
       });
       throw error;
     }
-  }, [toast, proposalClientData, data, createQuoteFromPricingData, onNavigateToQuotes, serviceMode, serviceLabel]);
+  }, [toast, proposalClientData, data, createQuoteFromPricingData, onNavigateToQuotes, serviceMode, serviceLabel, editingProposalId]);
 
   const handleGenerateBudget = useCallback(async () => {
     try {
@@ -602,6 +631,11 @@ export function NOCPricingSystem({ onBack, proposalClientData, onNavigateToQuote
               <div className="flex items-center gap-2">
                 <span className="text-[11px] uppercase font-bold tracking-wider text-cyan-400">Motor Especializado</span>
                 <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-cyan-950/80 text-cyan-300 border border-cyan-500/30 font-semibold">{serviceLabel}</span>
+                {editingProposalId ? (
+                  <span data-testid="noc-editing-badge" className="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-200 border border-amber-500/40 font-semibold">
+                    Editando proposta salva
+                  </span>
+                ) : null}
               </div>
               <h1 className="text-2xl sm:text-3xl font-black text-[var(--crm-ink)] tracking-tight mt-0.5">
                 Sistema de Precificação {serviceLabel}

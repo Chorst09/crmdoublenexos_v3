@@ -11,6 +11,7 @@
 // - Removida a escrita de 'sistema-pre-active-tab' (shell do SistemaPre).
 // - Mesmas chaves de localStorage da view e dos dados do cliente.
 import React, { useEffect, useState } from 'react';
+import { takeProposalEditRequest } from '@/lib/services/saved-proposals-hub';
 import { PrinterOutsourcingModule } from './PrinterOutsourcingModule';
 import {
   ProposalClientDataForm,
@@ -48,7 +49,13 @@ function readStoredClientData(): ProposalClientData | null {
 export function PrinterModuleWrapper({
   onNavigateToQuotes,
 }: PrinterModuleWrapperProps = {}) {
-  const [view, setViewState] = useState<PrinterView>(readStoredView);
+  // Pedido de edição vindo da pasta "Propostas Salvas" (Calculadoras)
+  const [editingProposalId, setEditingProposalId] = useState<string | null>(
+    () => takeProposalEditRequest('printer'),
+  );
+  const [view, setViewState] = useState<PrinterView>(() =>
+    editingProposalId ? 'pricing' : readStoredView(),
+  );
   const [clientData, setClientData] = useState<ProposalClientData | null>(
     readStoredClientData,
   );
@@ -99,6 +106,8 @@ export function PrinterModuleWrapper({
       onNavigateToProposals={onNavigateToQuotes}
       proposalClientData={clientData}
       onBack={() => setView('client-data')}
+      editingProposalId={editingProposalId}
+      onFinishEditing={() => setEditingProposalId(null)}
     />
   );
 }
